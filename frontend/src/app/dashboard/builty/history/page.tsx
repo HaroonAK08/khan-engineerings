@@ -1,23 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowLeft, Loader2, Pencil, Trash2 } from "lucide-react";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { TallyCell, TallyHead } from "@/components/tally-check";
+import { TablePagination } from "@/components/data/table-pagination";
 import { useI18n } from "@/hooks/use-i18n";
 import { usePersistedDateRange } from "@/hooks/use-persisted-date-range";
 import { useTallyChecks } from "@/hooks/use-tally-checks";
 import { apiError, formatDate, formatMoney } from "@/lib/materials-api";
 import { confirmAction } from "@/lib/confirm-action";
+import { queryKeys, useResource } from "@/lib/query";
 import {
   customerName,
   deleteBuilty,
-  listBuilties,
+  listBuiltiesPage,
   paymentStatusLabel,
   type BuiltyRow,
+  type ListBuiltiesParams,
 } from "@/lib/sales-api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,38 +40,48 @@ export default function BuiltyHistoryPage() {
   const router = useRouter();
   const { dateFrom, dateTo, hydrated } = usePersistedDateRange();
   const { isChecked, setCheckedState } = useTallyChecks("builty-history");
-  const [rows, setRows] = useState<BuiltyRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
+  const [search, setSearch] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!hydrated) return;
-    setLoading(true);
-    try {
-      const params: {
-        q?: string;
-        paymentStatus?: string;
-        dateFrom?: string;
-        dateTo?: string;
-      } = {};
-      if (q.trim()) params.q = q.trim();
-      if (paymentStatus) params.paymentStatus = paymentStatus;
-      if (dateFrom) params.dateFrom = dateFrom;
-      if (dateTo) params.dateTo = dateTo;
-      setRows(await listBuilties(params));
-    } catch (err) {
-      toast.error(apiError(err, t("builty.loadFailed")));
-    } finally {
-      setLoading(false);
-    }
-  }, [q, paymentStatus, dateFrom, dateTo, hydrated, t]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(q.trim());
+      setPage(1);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [q]);
 
   useEffect(() => {
-    const timer = setTimeout(load, 200);
-    return () => clearTimeout(timer);
-  }, [load]);
+    setPage(1);
+  }, [dateFrom, dateTo, paymentStatus]);
+
+  const params: ListBuiltiesParams = useMemo(
+    () => ({
+      q: search || undefined,
+      paymentStatus: paymentStatus || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      page,
+      limit: pageSize,
+    }),
+    [dateFrom, dateTo, page, pageSize, paymentStatus, search]
+  );
+  const query = useResource(
+    queryKeys.builty.list(params),
+    (signal) => listBuiltiesPage(params, signal),
+    { enabled: hydrated, errorMessage: t("builty.loadFailed") }
+  );
+  const rows = query.data?.rows ?? [];
+  const pageInfo = query.data?.page;
+  const loading = query.loading;
+
+  useEffect(() => {
+    if (pageInfo && page > pageInfo.totalPages) setPage(pageInfo.totalPages);
+  }, [page, pageInfo]);
 
   async function onDelete(row: BuiltyRow) {
     if (!(await confirmAction({ title: t("builty.confirmDelete") }))) return;
@@ -76,7 +89,6 @@ export default function BuiltyHistoryPage() {
     try {
       await deleteBuilty(row._id);
       toast.success(t("builty.deleted"));
-      await load();
     } catch (err) {
       toast.error(apiError(err, t("builty.deleteFailed")));
     } finally {
@@ -242,6 +254,15 @@ export default function BuiltyHistoryPage() {
               </TableBody>
             </Table>
           )}
+          <TablePagination
+            className="mt-3"
+            page={pageInfo}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         </CardContent>
       </Card>
     </div>
