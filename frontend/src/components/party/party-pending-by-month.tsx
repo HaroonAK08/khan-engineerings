@@ -38,6 +38,7 @@ export function PartyPendingByMonth({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
+  const [showPaid, setShowPaid] = useState(true);
   const [openParties, setOpenParties] = useState<Set<string>>(new Set());
   const detailKind = parsePendingDetailKind(searchParams.get("pending"));
 
@@ -65,7 +66,10 @@ export function PartyPendingByMonth({
 
   const filteredLeftoverLines = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return snapshot.leftoverLines.filter((line) => {
+    // "All" is the default: a fully-paid builty is still part of the period's
+    // record, and hiding it made real builties look missing from the group.
+    const source = showPaid ? snapshot.periodLines : snapshot.leftoverLines;
+    return source.filter((line) => {
       if (!q) return true;
       const month = formatMonthLabel(line.month, locale).toLowerCase();
       return (
@@ -76,24 +80,37 @@ export function PartyPendingByMonth({
         (line.partyName || "").toLowerCase().includes(q)
       );
     });
-  }, [snapshot.leftoverLines, query, locale]);
+  }, [snapshot.periodLines, snapshot.leftoverLines, showPaid, query, locale]);
 
   const partyGroups = useMemo(() => {
     if (!filteredLeftoverLines.some((line) => line.partyName)) return null;
     const map = new Map<
       string,
-      { name: string; href?: string; lines: PendingCharge[]; total: number }
+      {
+        name: string;
+        href?: string;
+        lines: PendingCharge[];
+        total: number;
+        saleTotal: number;
+      }
     >();
     for (const line of filteredLeftoverLines) {
       const name = line.partyName || "—";
-      const row = map.get(name) || { name, href: line.partyHref, lines: [], total: 0 };
+      const row = map.get(name) || {
+        name,
+        href: line.partyHref,
+        lines: [],
+        total: 0,
+        saleTotal: 0,
+      };
       row.lines.push(line);
       row.total = roundMoney(row.total + line.remaining);
+      row.saleTotal = roundMoney(row.saleTotal + line.amount);
       if (!row.href && line.partyHref) row.href = line.partyHref;
       map.set(name, row);
     }
     return [...map.values()].sort(
-      (a, b) => b.total - a.total || a.name.localeCompare(b.name)
+      (a, b) => b.saleTotal - a.saleTotal || a.name.localeCompare(b.name)
     );
   }, [filteredLeftoverLines]);
 
@@ -268,13 +285,43 @@ export function PartyPendingByMonth({
 
       {filteredLeftoverLines.length > 0 ? (
         <div>
-          <p className="mb-2 text-nameplate text-sm">{t("customerDetail.pendingLines")}</p>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-nameplate text-sm">
+              {showPaid ? t("customerDetail.periodLines") : t("customerDetail.pendingLines")}
+              <span className="ms-2 font-data text-xs font-normal text-muted-foreground">
+                {filteredLeftoverLines.length}
+              </span>
+            </p>
+            <div className="inline-flex overflow-hidden rounded-lg border">
+              <button
+                type="button"
+                onClick={() => setShowPaid(true)}
+                className={cn(
+                  "px-2.5 py-1 text-xs",
+                  showPaid ? "bg-primary text-primary-foreground" : "hover:bg-muted/50"
+                )}
+              >
+                {t("common.all")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPaid(false)}
+                className={cn(
+                  "px-2.5 py-1 text-xs",
+                  !showPaid ? "bg-primary text-primary-foreground" : "hover:bg-muted/50"
+                )}
+              >
+                {t("customerDetail.pendingOnly")}
+              </button>
+            </div>
+          </div>
           <div className="overflow-x-auto rounded-lg border">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("common.date")}</TableHead>
                   <TableHead>{t("common.notes")}</TableHead>
+                  <TableHead className="text-right">{t("customerDetail.periodSale")}</TableHead>
                   <TableHead className="text-right">{t("customerDetail.periodLeftover")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -305,6 +352,9 @@ export function PartyPendingByMonth({
                                 </span>
                               </span>
                             </TableCell>
+                            <TableCell className="font-data text-right text-sm">
+                              {formatMoney(party.saleTotal)}
+                            </TableCell>
                             <TableCell className="font-data text-right text-sm font-semibold">
                               {formatMoney(party.total)}
                             </TableCell>
@@ -324,8 +374,18 @@ export function PartyPendingByMonth({
                                       lineDetailLabel(line)
                                     )}
                                   </TableCell>
-                                  <TableCell className="font-data text-right text-sm font-medium">
-                                    {formatMoney(line.remaining)}
+                                  <TableCell className="font-data text-right text-sm">
+                                    {formatMoney(line.amount)}
+                                  </TableCell>
+                                  <TableCell
+                                    className={cn(
+                                      "font-data text-right text-sm font-medium",
+                                      line.remaining <= 0.001 && "text-muted-foreground"
+                                    )}
+                                  >
+                                    {line.remaining <= 0.001
+                                      ? t("orders.paid")
+                                      : formatMoney(line.remaining)}
                                   </TableCell>
                                 </TableRow>
                               ))
@@ -345,8 +405,18 @@ export function PartyPendingByMonth({
                             line.label
                           )}
                         </TableCell>
-                        <TableCell className="font-data text-right text-sm font-medium">
-                          {formatMoney(line.remaining)}
+                        <TableCell className="font-data text-right text-sm">
+                          {formatMoney(line.amount)}
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            "font-data text-right text-sm font-medium",
+                            line.remaining <= 0.001 && "text-muted-foreground"
+                          )}
+                        >
+                          {line.remaining <= 0.001
+                            ? t("orders.paid")
+                            : formatMoney(line.remaining)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -354,13 +424,14 @@ export function PartyPendingByMonth({
               <TableFooter>
                 <TableRow>
                   <TableCell colSpan={2}>{t("common.total")}</TableCell>
+                  <TableCell className="font-data text-right font-semibold">
+                    {formatMoney(
+                      filteredLeftoverLines.reduce((sum, line) => sum + line.amount, 0)
+                    )}
+                  </TableCell>
                   <TableCell className="font-data text-right font-semibold text-amber-700 dark:text-amber-400">
                     {formatMoney(
-                      (partyGroups || filteredLeftoverLines).reduce(
-                        (sum, row) =>
-                          sum + ("total" in row ? row.total : row.remaining),
-                        0
-                      )
+                      filteredLeftoverLines.reduce((sum, line) => sum + line.remaining, 0)
                     )}
                   </TableCell>
                 </TableRow>
