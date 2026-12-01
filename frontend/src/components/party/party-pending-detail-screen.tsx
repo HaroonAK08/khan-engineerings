@@ -18,10 +18,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-export type PendingDetailKind = "previous" | "sale" | "paid" | "leftover";
+export type PendingDetailKind = "previous" | "sale" | "paid" | "leftover" | "unpaid";
 
 export function parsePendingDetailKind(value: string | null): PendingDetailKind | null {
-  if (value === "previous" || value === "sale" || value === "paid" || value === "leftover") {
+  if (
+    value === "previous" ||
+    value === "sale" ||
+    value === "paid" ||
+    value === "leftover" ||
+    value === "unpaid"
+  ) {
     return value;
   }
   return null;
@@ -64,7 +70,9 @@ export function PartyPendingDetailScreen({
         ? t("customerDetail.periodSale")
         : kind === "paid"
           ? t("customerDetail.periodPaid")
-          : t("customerDetail.periodLeftover");
+          : kind === "unpaid"
+            ? t("customerDetail.periodUnpaid")
+            : t("customerDetail.periodLeftover");
 
   const hint =
     kind === "previous"
@@ -73,7 +81,9 @@ export function PartyPendingDetailScreen({
         ? t("customerDetail.periodSaleHint")
         : kind === "paid"
           ? t("customerDetail.periodPaidHint")
-          : t("customerDetail.periodLeftoverHint");
+          : kind === "unpaid"
+            ? t("customerDetail.periodUnpaidHint")
+            : t("customerDetail.periodLeftoverHint");
 
   const total =
     kind === "previous"
@@ -82,11 +92,16 @@ export function PartyPendingDetailScreen({
         ? snapshot.periodSale
         : kind === "paid"
           ? snapshot.periodPaid
-          : snapshot.periodRemaining;
+          : kind === "unpaid"
+            ? snapshot.periodUnpaid
+            : snapshot.periodRemaining;
 
   const lines = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const withKind = (line: PendingDetailLine, side: "sale" | "paid" | "previous") => ({
+    const withKind = (
+      line: PendingDetailLine,
+      side: "sale" | "paid" | "previous" | "unpaid"
+    ) => ({
       ...line,
       side,
     });
@@ -95,6 +110,23 @@ export function PartyPendingDetailScreen({
     }
     if (kind === "paid") {
       return snapshot.paidLines.filter((line) => matchesQuery(line, q)).map((line) => withKind(line, "paid"));
+    }
+    if (kind === "unpaid") {
+      return snapshot.leftoverLines
+        .map((c) => ({
+          id: c.id,
+          date: c.date,
+          partyName: c.partyName || "",
+          partyHref: c.partyHref,
+          label: c.partyName && c.label.startsWith(`${c.partyName} · `)
+            ? c.label.slice(c.partyName.length + 3)
+            : c.label,
+          notes: undefined,
+          amount: c.remaining,
+          href: c.href,
+        }))
+        .filter((line) => matchesQuery(line, q))
+        .map((line) => withKind(line, "unpaid"));
     }
     if (kind === "previous") {
       return snapshot.previousLines
@@ -133,6 +165,13 @@ export function PartyPendingDetailScreen({
         add(line.partyName, line.partyHref, { paid: line.amount });
       }
     }
+    if (kind === "unpaid") {
+      for (const c of snapshot.leftoverLines) {
+        const line = { partyName: c.partyName || "", label: c.label, date: c.date, notes: undefined };
+        if (!matchesQuery(line as PendingDetailLine, q)) continue;
+        add(c.partyName || "", c.partyHref, { leftover: c.remaining });
+      }
+    }
     if (kind === "previous") {
       for (const line of snapshot.previousLines) {
         if (!matchesQuery(line, q)) continue;
@@ -142,7 +181,8 @@ export function PartyPendingDetailScreen({
     return [...map.values()]
       .map((row) => ({
         ...row,
-        leftover: kind === "previous" ? row.leftover : roundMoney(row.sale - row.paid),
+        leftover:
+          kind === "previous" || kind === "unpaid" ? row.leftover : roundMoney(row.sale - row.paid),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [kind, snapshot, query]);
@@ -266,7 +306,9 @@ export function PartyPendingDetailScreen({
                         ? t("customerDetail.payment")
                         : line.side === "sale"
                           ? t("customerDetail.periodSale")
-                          : t("customerDetail.previousLeftover")}
+                          : line.side === "unpaid"
+                            ? t("customerDetail.unpaidCol")
+                            : t("customerDetail.previousLeftover")}
                     </TableCell>
                     <TableCell className="text-sm">
                       {line.href ? (

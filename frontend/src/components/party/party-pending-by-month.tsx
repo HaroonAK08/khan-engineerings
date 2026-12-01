@@ -162,6 +162,12 @@ export function PartyPendingByMonth({
       value: snapshot.periodRemaining,
       hint: t("customerDetail.periodLeftoverHint"),
     },
+    {
+      key: "unpaid",
+      label: t("customerDetail.periodUnpaid"),
+      value: snapshot.periodUnpaid,
+      hint: t("customerDetail.periodUnpaidHint"),
+    },
   ];
 
   if (detailKind) {
@@ -173,7 +179,7 @@ export function PartyPendingByMonth({
   return (
     <div className="flex flex-col gap-4">
       {hasRange ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {stats.map((s) => (
             <button
               key={s.key}
@@ -188,10 +194,10 @@ export function PartyPendingByMonth({
                 className={cn(
                   "font-data mt-1 text-lg font-semibold",
                   s.key === "paid" && s.value > 0.001 && "text-emerald-700 dark:text-emerald-400",
-                  (s.key === "previous" || s.key === "leftover") &&
+                  (s.key === "previous" || s.key === "leftover" || s.key === "unpaid") &&
                     s.value > 0.001 &&
                     "text-amber-700 dark:text-amber-400",
-                  (s.key === "previous" || s.key === "leftover") &&
+                  (s.key === "previous" || s.key === "leftover" || s.key === "unpaid") &&
                     s.value < -0.001 &&
                     "text-emerald-700 dark:text-emerald-400"
                 )}
@@ -322,7 +328,7 @@ export function PartyPendingByMonth({
                   <TableHead>{t("common.date")}</TableHead>
                   <TableHead>{t("common.notes")}</TableHead>
                   <TableHead className="text-right">{t("customerDetail.periodSale")}</TableHead>
-                  <TableHead className="text-right">{t("customerDetail.periodLeftover")}</TableHead>
+                  <TableHead className="text-right">{t("customerDetail.unpaidCol")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

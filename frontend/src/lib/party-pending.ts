@@ -62,7 +62,14 @@ export type PeriodPending = {
   previousRemaining: number;
   periodSale: number;
   periodPaid: number;
+  /** Sale minus cash received in the range. NOT the same as `periodUnpaid`. */
   periodRemaining: number;
+  /**
+   * What is still owed on charges dated inside the range, after payments are
+   * applied to specific charges. Cash received in the range may have settled
+   * older charges, so this differs from `periodRemaining`.
+   */
+  periodUnpaid: number;
   totalRemaining: number;
   months: MonthPending[];
   /** Every charge dated in the range, paid or not. */
@@ -261,6 +268,7 @@ export function computePeriodPending(
   }
 
   const periodRemaining = roundMoney(periodSale - periodPaid);
+  const periodUnpaid = roundMoney(leftoverLines.reduce((sum, c) => sum + c.remaining, 0));
   const totalRemaining = roundMoney(previousRemaining + periodRemaining);
 
   const saleLines: PendingDetailLine[] = [];
@@ -301,6 +309,7 @@ export function computePeriodPending(
     periodSale,
     periodPaid,
     periodRemaining,
+    periodUnpaid,
     totalRemaining,
     months: [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)),
     periodLines,
@@ -347,6 +356,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
   let periodSale = 0;
   let periodPaid = 0;
   let periodRemaining = 0;
+  let periodUnpaid = 0;
   let totalRemaining = 0;
   const leftoverLines: PendingCharge[] = [];
   const periodLines: PendingCharge[] = [];
@@ -359,6 +369,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
     periodSale = roundMoney(periodSale + snap.periodSale);
     periodPaid = roundMoney(periodPaid + snap.periodPaid);
     periodRemaining = roundMoney(periodRemaining + snap.periodRemaining);
+    periodUnpaid = roundMoney(periodUnpaid + snap.periodUnpaid);
     totalRemaining = roundMoney(totalRemaining + snap.totalRemaining);
     leftoverLines.push(...snap.leftoverLines);
     periodLines.push(...snap.periodLines);
@@ -390,6 +401,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
     periodSale,
     periodPaid,
     periodRemaining,
+    periodUnpaid,
     totalRemaining,
     months: [...months.values()].sort((a, b) => b.month.localeCompare(a.month)),
     periodLines,

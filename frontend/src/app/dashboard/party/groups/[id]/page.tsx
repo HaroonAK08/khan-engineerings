@@ -217,6 +217,7 @@ export default function PartyGroupDetailPage() {
                   <TableHead>{t("cus.col.phone")}</TableHead>
                   <TableHead className="text-end">{t("customerDetail.previousLeftover")}</TableHead>
                   <TableHead className="text-end">{t("pgroup.col.periodLeftover")}</TableHead>
+                  <TableHead className="text-end">{t("pgroup.col.periodUnpaid")}</TableHead>
                   <TableHead className="text-end">{t("pgroup.col.chequePromise")}</TableHead>
                   <TableHead className="text-end">{t("pgroup.col.pending")}</TableHead>
                 </TableRow>
@@ -245,6 +246,9 @@ export default function PartyGroupDetailPage() {
                       </TableCell>
                       <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.periodRemaining)}`}>
                         {formatPending(snapshot.periodRemaining)}
+                      </TableCell>
+                      <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.periodUnpaid)}`}>
+                        {formatPending(snapshot.periodUnpaid)}
                       </TableCell>
                       <TableCell
                         className={`font-data text-end text-sm ${
