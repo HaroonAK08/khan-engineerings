@@ -18,7 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-export type PendingDetailKind = "previous" | "sale" | "paid" | "leftover" | "unpaid";
+export type PendingDetailKind = "previous" | "sale" | "paid" | "leftover" | "unpaid" | "total";
 
 export function parsePendingDetailKind(value: string | null): PendingDetailKind | null {
   if (
@@ -26,7 +26,8 @@ export function parsePendingDetailKind(value: string | null): PendingDetailKind 
     value === "sale" ||
     value === "paid" ||
     value === "leftover" ||
-    value === "unpaid"
+    value === "unpaid" ||
+    value === "total"
   ) {
     return value;
   }
@@ -72,7 +73,9 @@ export function PartyPendingDetailScreen({
           ? t("customerDetail.periodPaid")
           : kind === "unpaid"
             ? t("customerDetail.periodUnpaid")
-            : t("customerDetail.periodLeftover");
+            : kind === "total"
+              ? t("customerDetail.totalOwed")
+              : t("customerDetail.periodLeftover");
 
   const hint =
     kind === "previous"
@@ -83,7 +86,9 @@ export function PartyPendingDetailScreen({
           ? t("customerDetail.periodPaidHint")
           : kind === "unpaid"
             ? t("customerDetail.periodUnpaidHint")
-            : t("customerDetail.periodLeftoverHint");
+            : kind === "total"
+              ? t("customerDetail.totalOwedHint")
+              : t("customerDetail.periodLeftoverHint");
 
   const total =
     kind === "previous"
@@ -94,7 +99,9 @@ export function PartyPendingDetailScreen({
           ? snapshot.periodPaid
           : kind === "unpaid"
             ? snapshot.periodUnpaid
-            : snapshot.periodRemaining;
+            : kind === "total"
+              ? snapshot.totalRemaining
+              : snapshot.periodRemaining;
 
   const lines = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -111,8 +118,8 @@ export function PartyPendingDetailScreen({
     if (kind === "paid") {
       return snapshot.paidLines.filter((line) => matchesQuery(line, q)).map((line) => withKind(line, "paid"));
     }
-    if (kind === "unpaid") {
-      return snapshot.leftoverLines
+    if (kind === "unpaid" || kind === "total") {
+      return (kind === "total" ? snapshot.owedLines : snapshot.leftoverLines)
         .map((c) => ({
           id: c.id,
           date: c.date,
@@ -165,8 +172,8 @@ export function PartyPendingDetailScreen({
         add(line.partyName, line.partyHref, { paid: line.amount });
       }
     }
-    if (kind === "unpaid") {
-      for (const c of snapshot.leftoverLines) {
+    if (kind === "unpaid" || kind === "total") {
+      for (const c of kind === "total" ? snapshot.owedLines : snapshot.leftoverLines) {
         const line = { partyName: c.partyName || "", label: c.label, date: c.date, notes: undefined };
         if (!matchesQuery(line as PendingDetailLine, q)) continue;
         add(c.partyName || "", c.partyHref, { leftover: c.remaining });
@@ -182,7 +189,9 @@ export function PartyPendingDetailScreen({
       .map((row) => ({
         ...row,
         leftover:
-          kind === "previous" || kind === "unpaid" ? row.leftover : roundMoney(row.sale - row.paid),
+          kind === "previous" || kind === "unpaid" || kind === "total"
+            ? row.leftover
+            : roundMoney(row.sale - row.paid),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [kind, snapshot, query]);

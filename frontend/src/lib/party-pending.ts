@@ -44,6 +44,8 @@ export type MonthPending = {
   sale: number;
   paid: number;
   remaining: number;
+  /** Still owed on charges dated in this month (not sale minus received). */
+  unpaid: number;
   lines: PendingCharge[];
 };
 
@@ -76,6 +78,8 @@ export type PeriodPending = {
   periodLines: PendingCharge[];
   /** Only the charges still carrying a balance. Subset of `periodLines`. */
   leftoverLines: PendingCharge[];
+  /** Every charge still unpaid as of the end date, old or new. Sums to the total owed. */
+  owedLines: PendingCharge[];
   saleLines: PendingDetailLine[];
   paidLines: PendingDetailLine[];
   previousLines: PendingDetailLine[];
@@ -230,6 +234,7 @@ export function computePeriodPending(
       sale: 0,
       paid: 0,
       remaining: 0,
+      unpaid: 0,
       lines: [],
     };
     byMonth.set(month, row);
@@ -262,9 +267,14 @@ export function computePeriodPending(
 
   // Unpaid in this date range only (previous leftover is on the Previous card).
   const leftoverLines = periodLines.filter((c) => c.remaining > 0.001);
+  const owedLines = allocated
+    .filter((c) => c.remaining > 0.001)
+    .sort(byDateDescCharge);
 
   for (const line of periodLines) {
-    monthRow(line.month).lines.push(line);
+    const row = monthRow(line.month);
+    row.lines.push(line);
+    row.unpaid = roundMoney(row.unpaid + line.remaining);
   }
 
   const periodRemaining = roundMoney(periodSale - periodPaid);
@@ -314,6 +324,7 @@ export function computePeriodPending(
     months: [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)),
     periodLines,
     leftoverLines,
+    owedLines,
     saleLines: saleLines.sort(byDateDesc),
     paidLines: paidLines.sort(byDateDesc),
     previousLines: previousLines.sort(byDateDesc),
@@ -340,6 +351,7 @@ export function prefixPendingParty(
     ...snapshot,
     periodLines: snapshot.periodLines.map(tag),
     leftoverLines: snapshot.leftoverLines.map(tag),
+    owedLines: snapshot.owedLines.map(tag),
     months: snapshot.months.map((m) => ({
       ...m,
       lines: m.lines.map(tag),
@@ -360,6 +372,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
   let totalRemaining = 0;
   const leftoverLines: PendingCharge[] = [];
   const periodLines: PendingCharge[] = [];
+  const owedLines: PendingCharge[] = [];
   const saleLines: PendingDetailLine[] = [];
   const paidLines: PendingDetailLine[] = [];
   const previousLines: PendingDetailLine[] = [];
@@ -373,6 +386,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
     totalRemaining = roundMoney(totalRemaining + snap.totalRemaining);
     leftoverLines.push(...snap.leftoverLines);
     periodLines.push(...snap.periodLines);
+    owedLines.push(...snap.owedLines);
     saleLines.push(...snap.saleLines);
     paidLines.push(...snap.paidLines);
     previousLines.push(...snap.previousLines);
@@ -382,11 +396,13 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
         sale: 0,
         paid: 0,
         remaining: 0,
+        unpaid: 0,
         lines: [],
       };
       row.sale = roundMoney(row.sale + m.sale);
       row.paid = roundMoney(row.paid + m.paid);
       row.remaining = roundMoney(row.remaining + m.remaining);
+      row.unpaid = roundMoney(row.unpaid + m.unpaid);
       row.lines.push(...m.lines);
       months.set(m.month, row);
     }
@@ -394,6 +410,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
 
   leftoverLines.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
   periodLines.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+  owedLines.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
   const byDateDesc = (a: PendingDetailLine, b: PendingDetailLine) =>
     b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
   return {
@@ -406,6 +423,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
     months: [...months.values()].sort((a, b) => b.month.localeCompare(a.month)),
     periodLines,
     leftoverLines,
+    owedLines,
     saleLines: saleLines.sort(byDateDesc),
     paidLines: paidLines.sort(byDateDesc),
     previousLines: previousLines.sort(byDateDesc),

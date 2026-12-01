@@ -128,7 +128,7 @@ export function PartyPendingByMonth({
     });
   }
 
-  const leftoverTotal = leftoverMonths.reduce((s, m) => s + m.remaining, 0);
+  const unpaidTotal = leftoverMonths.reduce((s, m) => s + m.unpaid, 0);
   const saleTotal = leftoverMonths.reduce((s, m) => s + m.sale, 0);
   const paidTotal = leftoverMonths.reduce((s, m) => s + m.paid, 0);
   const hasRange = Boolean(dateFrom || dateTo);
@@ -157,16 +157,16 @@ export function PartyPendingByMonth({
       hint: t("customerDetail.periodPaidHint"),
     },
     {
-      key: "leftover",
-      label: t("customerDetail.periodLeftover"),
-      value: snapshot.periodRemaining,
-      hint: t("customerDetail.periodLeftoverHint"),
-    },
-    {
       key: "unpaid",
       label: t("customerDetail.periodUnpaid"),
       value: snapshot.periodUnpaid,
       hint: t("customerDetail.periodUnpaidHint"),
+    },
+    {
+      key: "total",
+      label: t("customerDetail.totalOwed"),
+      value: snapshot.totalRemaining,
+      hint: t("customerDetail.totalOwedHint"),
     },
   ];
 
@@ -194,12 +194,13 @@ export function PartyPendingByMonth({
                 className={cn(
                   "font-data mt-1 text-lg font-semibold",
                   s.key === "paid" && s.value > 0.001 && "text-emerald-700 dark:text-emerald-400",
-                  (s.key === "previous" || s.key === "leftover" || s.key === "unpaid") &&
+                  (s.key === "previous" || s.key === "unpaid" || s.key === "total") &&
                     s.value > 0.001 &&
                     "text-amber-700 dark:text-amber-400",
-                  (s.key === "previous" || s.key === "leftover" || s.key === "unpaid") &&
+                  (s.key === "previous" || s.key === "unpaid" || s.key === "total") &&
                     s.value < -0.001 &&
-                    "text-emerald-700 dark:text-emerald-400"
+                    "text-emerald-700 dark:text-emerald-400",
+                  s.key === "total" && "border-primary/40 bg-primary/5"
                 )}
               >
                 {formatMoney(s.value)}
@@ -238,7 +239,7 @@ export function PartyPendingByMonth({
                   <TableHead>{t("customerDetail.colMonth")}</TableHead>
                   <TableHead className="text-right">{t("customerDetail.periodSale")}</TableHead>
                   <TableHead className="text-right">{t("customerDetail.periodPaid")}</TableHead>
-                  <TableHead className="text-right">{t("customerDetail.periodLeftover")}</TableHead>
+                  <TableHead className="text-right">{t("customerDetail.unpaidCol")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -260,11 +261,10 @@ export function PartyPendingByMonth({
                       <TableCell
                         className={cn(
                           "font-data text-right text-sm font-semibold",
-                          m.remaining > 0.001 && "text-amber-700 dark:text-amber-400",
-                          m.remaining < -0.001 && "text-emerald-700 dark:text-emerald-400"
+                          m.unpaid > 0.001 && "text-amber-700 dark:text-amber-400"
                         )}
                       >
-                        {formatMoney(m.remaining)}
+                        {formatMoney(m.unpaid)}
                       </TableCell>
                     </TableRow>
                   );
@@ -280,7 +280,7 @@ export function PartyPendingByMonth({
                     {formatMoney(paidTotal)}
                   </TableCell>
                   <TableCell className="font-data text-right font-semibold">
-                    {formatMoney(leftoverTotal)}
+                    {formatMoney(unpaidTotal)}
                   </TableCell>
                 </TableRow>
               </TableFooter>
