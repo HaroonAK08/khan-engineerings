@@ -65,6 +65,9 @@ export type PeriodPending = {
   periodRemaining: number;
   totalRemaining: number;
   months: MonthPending[];
+  /** Every charge dated in the range, paid or not. */
+  periodLines: PendingCharge[];
+  /** Only the charges still carrying a balance. Subset of `periodLines`. */
   leftoverLines: PendingCharge[];
   saleLines: PendingDetailLine[];
   paidLines: PendingDetailLine[];
@@ -239,12 +242,21 @@ export function computePeriodPending(
     row.remaining = roundMoney(row.sale - row.paid);
   }
 
-  // Unpaid in this date range only (previous leftover is on the Previous card).
-  const leftoverLines = allocated
-    .filter((c) => inRange(c.date) && c.remaining > 0.001)
-    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+  const byDateDescCharge = (a: PendingCharge, b: PendingCharge) =>
+    b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
 
-  for (const line of leftoverLines) {
+  // Every charge in the range, paid or not. `leftoverLines` keeps only the
+  // unpaid ones, so a fully-paid builty used to vanish from the month listing
+  // entirely and looked like missing data. Screens that want the complete
+  // period use `periodLines`.
+  const periodLines = allocated
+    .filter((c) => inRange(c.date))
+    .sort(byDateDescCharge);
+
+  // Unpaid in this date range only (previous leftover is on the Previous card).
+  const leftoverLines = periodLines.filter((c) => c.remaining > 0.001);
+
+  for (const line of periodLines) {
     monthRow(line.month).lines.push(line);
   }
 
@@ -291,6 +303,7 @@ export function computePeriodPending(
     periodRemaining,
     totalRemaining,
     months: [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)),
+    periodLines,
     leftoverLines,
     saleLines: saleLines.sort(byDateDesc),
     paidLines: paidLines.sort(byDateDesc),
@@ -316,6 +329,7 @@ export function prefixPendingParty(
   });
   return {
     ...snapshot,
+    periodLines: snapshot.periodLines.map(tag),
     leftoverLines: snapshot.leftoverLines.map(tag),
     months: snapshot.months.map((m) => ({
       ...m,
@@ -335,6 +349,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
   let periodRemaining = 0;
   let totalRemaining = 0;
   const leftoverLines: PendingCharge[] = [];
+  const periodLines: PendingCharge[] = [];
   const saleLines: PendingDetailLine[] = [];
   const paidLines: PendingDetailLine[] = [];
   const previousLines: PendingDetailLine[] = [];
@@ -346,6 +361,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
     periodRemaining = roundMoney(periodRemaining + snap.periodRemaining);
     totalRemaining = roundMoney(totalRemaining + snap.totalRemaining);
     leftoverLines.push(...snap.leftoverLines);
+    periodLines.push(...snap.periodLines);
     saleLines.push(...snap.saleLines);
     paidLines.push(...snap.paidLines);
     previousLines.push(...snap.previousLines);
@@ -366,6 +382,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
   }
 
   leftoverLines.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+  periodLines.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
   const byDateDesc = (a: PendingDetailLine, b: PendingDetailLine) =>
     b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
   return {
@@ -375,6 +392,7 @@ export function mergePeriodPending(snapshots: PeriodPending[]): PeriodPending {
     periodRemaining,
     totalRemaining,
     months: [...months.values()].sort((a, b) => b.month.localeCompare(a.month)),
+    periodLines,
     leftoverLines,
     saleLines: saleLines.sort(byDateDesc),
     paidLines: paidLines.sort(byDateDesc),
