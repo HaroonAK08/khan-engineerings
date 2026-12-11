@@ -436,7 +436,10 @@ async function status() {
   const engines = await tts.engines();
   return {
     configured: client.isConfigured(),
+    provider: client.provider(),
     model: client.model(),
+    // Empty means requests go straight to the Anthropic API.
+    baseUrl: client.baseURL(),
     neuralVoice: engines.edge || engines.piper,
     // "edge" = Microsoft neural voices, "piper" = local model, "" = browser only.
     voiceEngine: engines.edge ? "edge" : engines.piper ? "piper" : "",

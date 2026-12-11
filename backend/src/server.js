@@ -1,4 +1,23 @@
-require("dotenv").config();
+const dotenvResult = require("dotenv").config();
+
+/**
+ * dotenv never overwrites a variable that is already in the environment, which
+ * is usually right — but a globally exported ANTHROPIC_API_KEY (from a shell
+ * profile or a wrapper script) then silently shadows this project's own, and
+ * the assistant talks to the wrong endpoint with no visible error. For the
+ * assistant's settings the project's .env is the source of truth.
+ */
+for (const key of [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "OPENROUTER_API_KEY",
+  "OPENROUTER_MODEL",
+  "COPILOT_PROVIDER",
+  "COPILOT_MODEL",
+]) {
+  const fromFile = dotenvResult.parsed?.[key];
+  if (fromFile !== undefined) process.env[key] = fromFile;
+}
 const app = require("./app");
 const { connectDB } = require("./config/db");
 
