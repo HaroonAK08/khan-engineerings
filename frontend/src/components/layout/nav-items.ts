@@ -21,7 +21,6 @@ import {
   CalendarDays,
   CalendarRange,
   Landmark,
-  Mic,
   History,
   Archive,
   AlertTriangle,
@@ -168,7 +167,6 @@ export const NAV_ITEMS: NavItem[] = [
     ready: true,
     children: FINANCE_CHILDREN,
   },
-  { labelKey: "nav.voice", href: "/dashboard/today", icon: Mic, ready: true },
   {
     labelKey: "nav.inventory",
     href: "/dashboard/inventory",

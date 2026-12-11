@@ -1,0 +1,454 @@
+/**
+ * Copilot orchestration.
+ *
+ * The loop: send the conversation to the model with the tool list → it either
+ * answers in text (done) or asks for tools. Read tools run immediately and
+ * their results go back for another pass. A write tool does NOT run; it is
+ * prepared into a proposal, the loop stops, and the user gets a confirm card.
+ * Only confirmProposal() actually writes, and only to the existing services.
+ */
+
+const crypto = require("crypto");
+const { CopilotConversation, CopilotAudit } = require("./copilot.model");
+const { toolDefinitions, getTool } = require("./copilot.tools");
+const { buildSystemPrompt } = require("./copilot.prompt");
+const client = require("./copilot.client");
+const tts = require("./copilot.tts");
+
+/** Tool round-trips allowed in one user turn, before we stop and reply. */
+const MAX_STEPS = 6;
+/** Turns replayed to the model. Older ones stay stored but are not re-sent. */
+const HISTORY_LIMIT = 40;
+
+function httpError(message, statusCode = 400, code) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  if (code) err.code = code;
+  return err;
+}
+
+/** Flatten content blocks to the plain text shown in the transcript. */
+function textOf(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
+}
+
+/**
+ * Pulls the model's "[ur] …" pronunciation line off a reply.
+ *
+ * Having the model write the Urdu script directly removes a round trip to the
+ * transliteration service before speech can start, and it spells names far
+ * better than a generic transliterator does.
+ */
+function splitSpeech(text) {
+  const match = String(text || "").match(/^\s*\[ur\]\s*(.+)$/ms);
+  if (!match) return { reply: text, speech: "" };
+  return {
+    reply: text.slice(0, match.index).trim(),
+    speech: match[1].trim(),
+  };
+}
+
+const { looksRomanUrdu } = require("./copilot.translit");
+
+/** How many recent user turns to look at when guessing the language. */
+const LANGUAGE_WINDOW = 6;
+
+/**
+ * Which language the user is working in.
+ *
+ * Looks across recent turns rather than only the last one: a reply like
+ * "Usman Auto wala" carries no Urdu markers by itself, and judging on that
+ * alone flipped the assistant into English mid-conversation.
+ */
+function conversationLanguage(conv) {
+  const recent = [...conv.messages]
+    .reverse()
+    .filter((m) => m.role === "user" && m.text)
+    .slice(0, LANGUAGE_WINDOW);
+
+  if (recent.some((m) => /[\u0600-\u06ff]/.test(m.text))) return "urdu_script";
+  if (recent.some((m) => looksRomanUrdu(m.text))) return "roman_urdu";
+  return "english";
+}
+
+/**
+ * Wording for the confirm prompt when the model gave no text of its own.
+ * Matched to the conversation's language so the spoken reply does not switch
+ * voice and accent partway through.
+ */
+function confirmFallback(conv) {
+  switch (conversationLanguage(conv)) {
+    case "roman_urdu":
+      return { reply: "Tayyar hai, confirm karein.", speech: "تیار ہے، کنفرم کریں۔" };
+    case "urdu_script":
+      return { reply: "تیار ہے، کنفرم کریں۔", speech: "" };
+    default:
+      return { reply: "Ready — please confirm.", speech: "" };
+  }
+}
+
+function titleFrom(message) {
+  const clean = String(message || "").replace(/\s+/g, " ").trim();
+  return clean.length > 60 ? `${clean.slice(0, 57)}…` : clean || "New chat";
+}
+
+async function loadConversation(userId, conversationId) {
+  if (!conversationId) return null;
+  const conv = await CopilotConversation.findOne({ _id: conversationId, owner: userId });
+  if (!conv) throw httpError("Conversation not found", 404);
+  return conv;
+}
+
+/** Only the fields the API needs, trimmed to the replay window. */
+function replayMessages(conv) {
+  return conv.messages
+    .slice(-HISTORY_LIMIT)
+    .map((m) => ({ role: m.role, content: m.content }));
+}
+
+function recordUsage(conv, response) {
+  conv.inputTokens += response?.usage?.input_tokens || 0;
+  conv.outputTokens += response?.usage?.output_tokens || 0;
+}
+
+/**
+ * Run one read tool. Any throw becomes a tool_result the model can recover
+ * from — a failed lookup should make it ask a question, not crash the turn.
+ */
+/**
+ * Run one read tool.
+ *
+ * A tool may hand back a `download` or a `navigation` alongside its text.
+ * Those are lifted out here and acted on by the UI; only the text reaches the
+ * model, which has no use for a URL.
+ *
+ * Any throw becomes a tool_result the model can recover from — a failed lookup
+ * should make it ask a question, not crash the turn.
+ */
+async function runReadTool(tool, input) {
+  try {
+    const result = await tool.run(input || {});
+    if (typeof result === "string") return { content: result, download: null };
+    if (result && (result.download || result.navigation)) {
+      const { download, navigation, ...rest } = result;
+      const content = rest.message || JSON.stringify(rest);
+      return { content, download: download || null, navigation: navigation || null };
+    }
+    return { content: JSON.stringify(result), download: null, navigation: null };
+  } catch (err) {
+    console.error(`Copilot read tool "${tool.name}" failed:`, err.message);
+    return { content: `Error: ${err.message}`, download: null, navigation: null };
+  }
+}
+
+/**
+ * Main entry. Returns either a plain answer or an answer plus a proposal
+ * awaiting confirmation.
+ */
+async function chat({ userId, conversationId, message, pageContext }) {
+  const text = String(message || "").trim();
+  if (!text) throw httpError("Type a message first");
+  if (!client.isConfigured()) {
+    throw httpError(
+      "The AI assistant is not set up yet — add ANTHROPIC_API_KEY to the server environment.",
+      503,
+      "COPILOT_NOT_CONFIGURED"
+    );
+  }
+
+  let conv = await loadConversation(userId, conversationId);
+  if (!conv) {
+    conv = new CopilotConversation({ owner: userId, title: titleFrom(text), messages: [] });
+  }
+  if (conv.pendingProposal) {
+    // A new instruction supersedes an unanswered confirm card.
+    conv.pendingProposal = null;
+  }
+
+  conv.messages.push({ role: "user", content: text, text });
+
+  const system = buildSystemPrompt({ pageContext });
+  const tools = toolDefinitions();
+  let proposal = null;
+  let reply = "";
+  /** Urdu-script version of `reply`, when the model supplied one. */
+  let speech = "";
+  /** Files built during this turn, offered to the user as download buttons. */
+  const downloads = [];
+  /** Screen the user asked to be taken to, if any. */
+  let navigation = null;
+
+  for (let step = 0; step < MAX_STEPS; step += 1) {
+    const response = await client.createMessage({
+      system,
+      tools,
+      messages: replayMessages(conv),
+    });
+    recordUsage(conv, response);
+
+    const { reply: assistantText, speech: assistantSpeech } = splitSpeech(
+      textOf(response.content)
+    );
+    conv.messages.push({
+      role: "assistant",
+      content: response.content,
+      text: assistantText,
+    });
+    if (assistantText) {
+      reply = assistantText;
+      speech = assistantSpeech;
+    }
+
+    if (response.stop_reason !== "tool_use") break;
+
+    const calls = response.content.filter((block) => block.type === "tool_use");
+    const results = [];
+
+    for (const call of calls) {
+      const tool = getTool(call.name);
+      if (!tool) {
+        results.push({
+          type: "tool_result",
+          tool_use_id: call.id,
+          content: `Error: "${call.name}" is not a known tool.`,
+          is_error: true,
+        });
+        continue;
+      }
+
+      if (tool.kind === "read") {
+        const { content, download, navigation: nav } = await runReadTool(tool, call.input);
+        if (download) downloads.push(download);
+        // Last one wins: two navigations in a turn would fight each other.
+        if (nav) navigation = nav;
+        results.push({ type: "tool_result", tool_use_id: call.id, content });
+        continue;
+      }
+
+      // Write tool: prepare only. A failure here (name not found, missing
+      // rate) goes back as a tool_result so the model asks the user for it.
+      try {
+        const prepared = await tool.prepare(call.input || {});
+        proposal = {
+          proposalId: crypto.randomUUID(),
+          tool: tool.name,
+          input: prepared.input,
+          preview: prepared.preview,
+          toolUseId: call.id,
+        };
+        results.push({
+          type: "tool_result",
+          tool_use_id: call.id,
+          content:
+            "Prepared and shown to the user as a confirmation card. Nothing has been saved yet. Tell them briefly what is ready and ask them to confirm. Do not call this tool again.",
+        });
+      } catch (err) {
+        results.push({
+          type: "tool_result",
+          tool_use_id: call.id,
+          content: `Error: ${err.message}`,
+          is_error: true,
+        });
+      }
+    }
+
+    conv.messages.push({ role: "user", content: results, text: "" });
+
+    if (proposal) {
+      conv.pendingProposal = proposal;
+      if (!reply) {
+        // The model normally writes this line itself, in the user's language.
+        // This is only a backstop, so it follows the conversation's language
+        // rather than always answering in English.
+        const fallback = confirmFallback(conv);
+        reply = fallback.reply;
+        speech = fallback.speech;
+      }
+      break;
+    }
+    speech = "";
+  }
+
+  if (!reply && !proposal) {
+    reply = "I could not work that out. Could you say it a different way?";
+  }
+
+  await conv.save();
+
+  return {
+    conversationId: String(conv._id),
+    title: conv.title,
+    reply,
+    speech,
+    downloads,
+    navigation,
+    proposal: proposal
+      ? { proposalId: proposal.proposalId, tool: proposal.tool, preview: proposal.preview }
+      : null,
+    usage: { inputTokens: conv.inputTokens, outputTokens: conv.outputTokens },
+  };
+}
+
+/**
+ * The user pressed Confirm. This is the only path that writes, and it runs the
+ * same service call the manual screen would.
+ *
+ * `force` re-submits past the same-day duplicate guard, after the user has
+ * seen that warning and chosen to continue.
+ */
+async function confirmProposal({ userId, conversationId, proposalId, force }) {
+  const conv = await loadConversation(userId, conversationId);
+  const pending = conv?.pendingProposal;
+  if (!pending || pending.proposalId !== proposalId) {
+    throw httpError("That action is no longer pending — nothing was saved.", 409);
+  }
+
+  const tool = getTool(pending.tool);
+  if (!tool || tool.kind !== "write") throw httpError("Unknown action", 400);
+
+  const prompt = [...conv.messages].reverse().find((m) => m.role === "user" && m.text)?.text || "";
+
+  let outcome;
+  try {
+    outcome = await tool.execute(pending.input, { force: force === true });
+  } catch (err) {
+    await CopilotAudit.create({
+      owner: userId,
+      conversation: conv._id,
+      tool: pending.tool,
+      prompt,
+      input: pending.input,
+      status: "failed",
+      error: err.message,
+    });
+
+    // The same-day duplicate guard is a question, not a failure — keep the
+    // proposal pending so the user can confirm again with force.
+    if (err.code === "SAME_DAY_DUPLICATE") {
+      const dupe = httpError(err.message, 409, "SAME_DAY_DUPLICATE");
+      dupe.proposalId = pending.proposalId;
+      throw dupe;
+    }
+    conv.pendingProposal = null;
+    conv.messages.push({
+      role: "user",
+      content: `[System] The user confirmed, but saving failed: ${err.message}`,
+      text: "",
+    });
+    await conv.save();
+    throw err;
+  }
+
+  await CopilotAudit.create({
+    owner: userId,
+    conversation: conv._id,
+    tool: pending.tool,
+    prompt,
+    input: pending.input,
+    status: "executed",
+    resultType: outcome.resultType || "",
+    resultId: outcome.resultId || null,
+    summary: outcome.summary || "",
+  });
+
+  conv.pendingProposal = null;
+  conv.messages.push({
+    role: "user",
+    content: `[System] The user confirmed. Saved: ${outcome.summary}`,
+    text: "",
+  });
+  conv.messages.push({ role: "assistant", content: outcome.summary, text: outcome.summary });
+  await conv.save();
+
+  return {
+    conversationId: String(conv._id),
+    saved: true,
+    summary: outcome.summary,
+    resultType: outcome.resultType,
+    resultId: outcome.resultId ? String(outcome.resultId) : null,
+  };
+}
+
+async function cancelProposal({ userId, conversationId, proposalId }) {
+  const conv = await loadConversation(userId, conversationId);
+  const pending = conv?.pendingProposal;
+  if (!pending || pending.proposalId !== proposalId) {
+    return { cancelled: true };
+  }
+
+  await CopilotAudit.create({
+    owner: userId,
+    conversation: conv._id,
+    tool: pending.tool,
+    input: pending.input,
+    status: "cancelled",
+  });
+
+  conv.pendingProposal = null;
+  const note = "Cancelled — nothing was saved.";
+  conv.messages.push({ role: "user", content: `[System] The user cancelled.`, text: "" });
+  conv.messages.push({ role: "assistant", content: note, text: note });
+  await conv.save();
+
+  return { cancelled: true, summary: note };
+}
+
+async function listConversations(userId) {
+  const rows = await CopilotConversation.find({ owner: userId })
+    .select("title updatedAt")
+    .sort({ updatedAt: -1 })
+    .limit(30)
+    .lean();
+  return rows.map((r) => ({ id: String(r._id), title: r.title, updatedAt: r.updatedAt }));
+}
+
+async function getConversation(userId, conversationId) {
+  const conv = await loadConversation(userId, conversationId);
+  return {
+    id: String(conv._id),
+    title: conv.title,
+    messages: conv.messages
+      .filter((m) => m.text)
+      .map((m) => ({ role: m.role, text: m.text, createdAt: m.createdAt })),
+    pendingProposal: conv.pendingProposal
+      ? {
+          proposalId: conv.pendingProposal.proposalId,
+          tool: conv.pendingProposal.tool,
+          preview: conv.pendingProposal.preview,
+        }
+      : null,
+  };
+}
+
+async function removeConversation(userId, conversationId) {
+  const conv = await loadConversation(userId, conversationId);
+  await conv.deleteOne();
+  return { deleted: true };
+}
+
+async function status() {
+  const engines = await tts.engines();
+  return {
+    configured: client.isConfigured(),
+    model: client.model(),
+    neuralVoice: engines.edge || engines.piper,
+    // "edge" = Microsoft neural voices, "piper" = local model, "" = browser only.
+    voiceEngine: engines.edge ? "edge" : engines.piper ? "piper" : "",
+  };
+}
+
+module.exports = {
+  chat,
+  confirmProposal,
+  cancelProposal,
+  listConversations,
+  getConversation,
+  removeConversation,
+  status,
+};

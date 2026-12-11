@@ -9,38 +9,38 @@ export type PricingIntent = {
 };
 
 /** Phrase → canonical token (applied early on all voice text). */
-const PHRASE_REWRITES: Array<{ hear: RegExp; to: string }> = [
+const PHRASE_REWRITES: Array<{ hear: RegExp; to: string; vocab?: boolean }> = [
   // Builty (STT often hears "building")
-  { hear: /\b(buildings?|builtly|biltys?|bultys?|beltys?|boltys?|bilties)\b/gi, to: "builty" },
-  { hear: /\bbuilt\s+e\b/gi, to: "builty" },
-  { hear: /\bbill\s+t(?:ea|y)?\b/gi, to: "builty" },
-  { hear: /\bbilty\b/gi, to: "builty" },
-  { hear: /\bbill\s*tee\b/gi, to: "builty" },
+  { hear: /\b(buildings?|builtly|biltys?|bultys?|beltys?|boltys?|bilties)\b/gi, vocab: true, to: "builty" },
+  { hear: /\bbuilt\s+e\b/gi, vocab: true, to: "builty" },
+  { hear: /\bbill\s+t(?:ea|y)?\b/gi, vocab: true, to: "builty" },
+  { hear: /\bbilty\b/gi, vocab: true, to: "builty" },
+  { hear: /\bbill\s*tee\b/gi, vocab: true, to: "builty" },
   // Produce
-  { hear: /\b(reduce|reduced|reducing|reduces)\b/gi, to: "produce" },
-  { hear: /\b(production\s+entry|factory\s+produce)\b/gi, to: "produce" },
+  { hear: /\b(reduce|reduced|reducing|reduces)\b/gi, vocab: true, to: "produce" },
+  { hear: /\b(production\s+entry|factory\s+produce)\b/gi, vocab: true, to: "produce" },
   // Product brands (STT)
-  { hear: /\bhe\s+knows?\b/gi, to: "hino" },
-  { hear: /\bhe\s+no\b/gi, to: "hino" },
-  { hear: /\bhe\s+now\b/gi, to: "hino" },
-  { hear: /\bhigh\s+no\b/gi, to: "hino" },
-  { hear: /\bhi\s+no\b/gi, to: "hino" },
-  { hear: /\bni\s+san\b/gi, to: "nissan" },
-  { hear: /\bnees[oa]n\b/gi, to: "nissan" },
-  { hear: /\bchai\s+na\b/gi, to: "china" },
-  { hear: /\bchee\s+na\b/gi, to: "china" },
-  { hear: /\btoy\s+ota\b/gi, to: "toyota" },
-  { hear: /\bisu\s+zu\b/gi, to: "isuzu" },
-  { hear: /\bbed\s+ford\b/gi, to: "bedford" },
-  { hear: /\bmo\s+ty\b/gi, to: "moty" },
-  { hear: /\bmoti\b/gi, to: "moty" },
+  { hear: /\bhe\s+knows?\b/gi, vocab: true, to: "hino" },
+  { hear: /\bhe\s+no\b/gi, vocab: true, to: "hino" },
+  { hear: /\bhe\s+now\b/gi, vocab: true, to: "hino" },
+  { hear: /\bhigh\s+no\b/gi, vocab: true, to: "hino" },
+  { hear: /\bhi\s+no\b/gi, vocab: true, to: "hino" },
+  { hear: /\bni\s+san\b/gi, vocab: true, to: "nissan" },
+  { hear: /\bnees[oa]n\b/gi, vocab: true, to: "nissan" },
+  { hear: /\bchai\s+na\b/gi, vocab: true, to: "china" },
+  { hear: /\bchee\s+na\b/gi, vocab: true, to: "china" },
+  { hear: /\btoy\s+ota\b/gi, vocab: true, to: "toyota" },
+  { hear: /\bisu\s+zu\b/gi, vocab: true, to: "isuzu" },
+  { hear: /\bbed\s+ford\b/gi, vocab: true, to: "bedford" },
+  { hear: /\bmo\s+ty\b/gi, vocab: true, to: "moty" },
+  { hear: /\bmoti\b/gi, vocab: true, to: "moty" },
   // Quantities / units
-  { hear: /\b(to|too)\s+(drums?|hubs?|pcs|pieces?)\b/gi, to: "two $2" },
-  { hear: /\b(for|four)\s+(drums?|hubs?)\b/gi, to: "four $2" },
-  { hear: /\b(kilos?|kilograms?)\b/gi, to: "kg" },
-  { hear: /\bper\s+kilo(?:gram)?\b/gi, to: "per kg" },
-  { hear: /\b\/\s*kilo(?:gram)?\b/gi, to: "/kg" },
-  { hear: /\bpieces?\b/gi, to: "pcs" },
+  { hear: /\b(to|too)\s+(drums?|hubs?|pcs|pieces?)\b/gi, vocab: true, to: "two $2" },
+  { hear: /\b(for|four)\s+(drums?|hubs?)\b/gi, vocab: true, to: "four $2" },
+  { hear: /\b(kilos?|kilograms?)\b/gi, vocab: true, to: "kg" },
+  { hear: /\bper\s+kilo(?:gram)?\b/gi, vocab: true, to: "per kg" },
+  { hear: /\b\/\s*kilo(?:gram)?\b/gi, vocab: true, to: "/kg" },
+  { hear: /\bpieces?\b/gi, vocab: true, to: "pcs" },
   // Pricing language → canonical
   { hear: /\bfixed\s+rate\b/gi, to: "fixed price" },
   { hear: /\bfix\s+rate\b/gi, to: "fixed price" },
@@ -70,6 +70,19 @@ const PHRASE_REWRITES: Array<{ hear: RegExp; to: string }> = [
   { hear: /\btake\s+me\s+to\b/gi, to: "go to" },
   { hear: /\bnavigate\s+to\b/gi, to: "go to" },
 ];
+
+/**
+ * Mishearing repairs only — brand names, "builty", units. Safe to apply before
+ * any consumer, including the AI assistant, because these fix what the speech
+ * engine got wrong rather than reshaping the sentence into command grammar.
+ */
+export function applyVocabularyRewrites(text: string) {
+  let out = text;
+  for (const row of PHRASE_REWRITES) {
+    if (row.vocab) out = out.replace(row.hear, row.to);
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
 
 export function applySpeechRewrites(text: string) {
   let out = text;

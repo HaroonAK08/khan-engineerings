@@ -23,3 +23,4 @@ desktop/out/
 desktop/resources/
 personal-banks-app/node_modules/
 personal-banks-app/.expo/
+.mongo-prod-clone/

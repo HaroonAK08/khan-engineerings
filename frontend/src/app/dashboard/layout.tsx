@@ -4,6 +4,7 @@ import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { ChequePromiseDueBanner } from "@/components/party/cheque-promise-due-banner";
+import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
 
 export default function DashboardLayout({
   children,
@@ -24,6 +25,7 @@ export default function DashboardLayout({
           </div>
         </div>
         <ConfirmActionDialog />
+        <CopilotLauncher />
       </QueryProvider>
     </AuthGuard>
   );

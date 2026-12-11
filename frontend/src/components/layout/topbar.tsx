@@ -37,20 +37,11 @@ import dynamic from "next/dynamic";
 
 /**
  * The topbar renders on every dashboard page, so anything imported here ships
- * in every route's bundle. The voice stack (speech recognition, a ~1,800-line
- * intent parser, the entity resolver and an on-device model) and the calculator
- * are used by a minority of sessions, so they load on demand instead.
+ * in every route's bundle. The calculator is used by a minority of sessions,
+ * so it loads on demand instead.
  *
- * ssr:false because both touch browser-only APIs.
+ * ssr:false because it touches browser-only APIs.
  */
-const VoiceHeaderControl = dynamic(
-  () =>
-    import("@/components/voice/voice-header-control").then(
-      (m) => m.VoiceHeaderControl
-    ),
-  { ssr: false }
-);
-
 const SimpleCalculator = dynamic(
   () => import("./simple-calculator").then((m) => m.SimpleCalculator),
   { ssr: false }
@@ -125,7 +116,6 @@ export function Topbar() {
         <SimpleCalculator />
         <QuickNotes />
         <ChequePromiseDueBell />
-        <VoiceHeaderControl />
         <DesktopSyncStatus />
         {user && (
           <Badge

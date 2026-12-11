@@ -10,6 +10,12 @@ connectDB()
     app.listen(PORT, HOST, () =>
       console.log(`Server listening on ${HOST}:${PORT}`)
     );
+
+    // Open the assistant's voice sockets in the background. Doing it here means
+    // the first spoken reply is as quick as the rest; failing is harmless.
+    require("./modules/copilot/copilot.tts")
+      .warmUp()
+      .catch(() => {});
   })
   .catch((err) => {
     console.error("Failed to connect to MongoDB:", err.message);
