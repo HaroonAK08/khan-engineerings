@@ -19,6 +19,18 @@ const tts = require("./copilot.tts");
 const MAX_STEPS = 6;
 /** Turns replayed to the model. Older ones stay stored but are not re-sent. */
 const HISTORY_LIMIT = 40;
+/**
+ * Backstop on a single tool result. Each tool already limits its own rows, but
+ * one oversized payload would otherwise sit in the conversation and be re-sent
+ * on every later turn.
+ */
+const MAX_TOOL_RESULT_CHARS = 6000;
+
+function capToolResult(text) {
+  const str = String(text ?? "");
+  if (str.length <= MAX_TOOL_RESULT_CHARS) return str;
+  return `${str.slice(0, MAX_TOOL_RESULT_CHARS)}\n…trimmed. Narrow the request (a date range, a name, or a smaller limit) to see the rest.`;
+}
 
 function httpError(message, statusCode = 400, code) {
   const err = new Error(message);
@@ -105,11 +117,39 @@ async function loadConversation(userId, conversationId) {
   return conv;
 }
 
-/** Only the fields the API needs, trimmed to the replay window. */
+/**
+ * Only the fields the API needs, trimmed to the replay window.
+ *
+ * A second cache breakpoint is placed on the last message so the conversation
+ * so far is cached too, not just the system prompt and tool schemas. Tool
+ * results are the bulk of a long conversation and were being re-sent at full
+ * price on every turn; a cache read costs a tenth of that.
+ *
+ * Marking the newest message means each turn writes a small cache entry and
+ * reads everything before it, which is the cheaper trade once a conversation
+ * runs past a couple of exchanges.
+ */
 function replayMessages(conv) {
-  return conv.messages
+  const messages = conv.messages
     .slice(-HISTORY_LIMIT)
     .map((m) => ({ role: m.role, content: m.content }));
+
+  const last = messages[messages.length - 1];
+  if (!last) return messages;
+
+  if (typeof last.content === "string") {
+    last.content = [
+      { type: "text", text: last.content, cache_control: { type: "ephemeral" } },
+    ];
+  } else if (Array.isArray(last.content) && last.content.length) {
+    const tail = last.content[last.content.length - 1];
+    // Blocks are stored as plain objects, so copy before marking.
+    last.content = [
+      ...last.content.slice(0, -1),
+      { ...tail, cache_control: { type: "ephemeral" } },
+    ];
+  }
+  return messages;
 }
 
 function recordUsage(conv, response) {
@@ -134,13 +174,19 @@ function recordUsage(conv, response) {
 async function runReadTool(tool, input) {
   try {
     const result = await tool.run(input || {});
-    if (typeof result === "string") return { content: result, download: null };
+    if (typeof result === "string") {
+      return { content: capToolResult(result), download: null, navigation: null };
+    }
     if (result && (result.download || result.navigation)) {
       const { download, navigation, ...rest } = result;
       const content = rest.message || JSON.stringify(rest);
-      return { content, download: download || null, navigation: navigation || null };
+      return {
+        content: capToolResult(content),
+        download: download || null,
+        navigation: navigation || null,
+      };
     }
-    return { content: JSON.stringify(result), download: null, navigation: null };
+    return { content: capToolResult(JSON.stringify(result)), download: null, navigation: null };
   } catch (err) {
     console.error(`Copilot read tool "${tool.name}" failed:`, err.message);
     return { content: `Error: ${err.message}`, download: null, navigation: null };
