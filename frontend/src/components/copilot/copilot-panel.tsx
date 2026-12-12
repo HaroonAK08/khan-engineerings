@@ -143,6 +143,7 @@ export function CopilotPanel({
   const [handsFree, setHandsFree] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -159,9 +160,46 @@ export function CopilotPanel({
     if (open) setTimeout(() => inputRef.current?.focus(), 80);
   }, [open]);
 
+  /**
+   * Keep the newest content in view.
+   *
+   * Watching state was not enough: the live transcript grows while the user
+   * speaks, confirm cards and download buttons appear after their message, and
+   * a reply can be long. A ResizeObserver follows the content itself, so any
+   * growth scrolls. It stops following once the user scrolls up to read
+   * something, and resumes when they return to the bottom.
+   */
+  const stickToBottom = useRef(true);
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [lines, proposal, busy]);
+    const view = scrollRef.current;
+    const content = contentRef.current;
+    if (!view || !content) return undefined;
+
+    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 60;
+    const onScroll = () => {
+      stickToBottom.current = atBottom();
+    };
+    const follow = () => {
+      if (stickToBottom.current) view.scrollTop = view.scrollHeight;
+    };
+
+    view.addEventListener("scroll", onScroll, { passive: true });
+    const observer = new ResizeObserver(follow);
+    observer.observe(content);
+    follow();
+
+    return () => {
+      view.removeEventListener("scroll", onScroll);
+      observer.disconnect();
+    };
+  }, []);
+
+  // A new message always pulls the view back down, even after reading up.
+  useEffect(() => {
+    stickToBottom.current = true;
+    const view = scrollRef.current;
+    if (view) view.scrollTop = view.scrollHeight;
+  }, [lines.length]);
 
   const speech = useCopilotSpeech({ neural: neuralVoice });
 
@@ -328,7 +366,10 @@ export function CopilotPanel({
                 aria-label={speech.enabled ? "Turn off spoken replies" : "Read replies aloud"}
                 aria-pressed={speech.enabled}
                 title={speech.enabled ? "Spoken replies on" : "Read replies aloud"}
-                onClick={speech.toggle}
+                onClick={() => {
+                  speech.unlock();
+                  speech.toggle();
+                }}
               >
                 {speech.enabled ? (
                   <Volume2 className={cn("size-4", speech.speaking && "text-primary")} />
@@ -352,7 +393,8 @@ export function CopilotPanel({
           </div>
         </SheetHeader>
 
-        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
+          <div ref={contentRef} className="space-y-3">
           {configured === false && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
               The assistant is not set up on the server yet. Add{" "}
@@ -371,7 +413,10 @@ export function CopilotPanel({
                   <button
                     key={s}
                     type="button"
-                    onClick={() => send(s)}
+                    onClick={() => {
+                      speech.unlock();
+                      void send(s);
+                    }}
                     className="rounded-lg border border-border px-3 py-2 text-start text-sm hover:bg-muted"
                   >
                     {s}
@@ -462,12 +507,14 @@ export function CopilotPanel({
               </div>
             </div>
           )}
+          </div>
         </div>
 
         <form
           className="flex items-center gap-2 border-t p-3"
           onSubmit={(e) => {
             e.preventDefault();
+            speech.unlock();
             setHandsFree(false);
             void send(input);
           }}
@@ -510,6 +557,8 @@ export function CopilotPanel({
                       : "Speak"
               }
               onClick={() => {
+                // Inside the tap, so a later reply is allowed to play on mobile.
+                speech.unlock();
                 if (dictation.listening) {
                   // Send what has been said so far and end the session.
                   setHandsFree(false);

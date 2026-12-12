@@ -22,6 +22,10 @@ import { fetchCopilotSpeech } from "@/lib/copilot-api";
 
 const STORAGE_KEY = "ke-copilot-speak-v1";
 
+/** A moment of silence, used to unlock playback inside a real tap. */
+const SILENT_MP3 =
+  "data:audio/mpeg;base64,SUQzBAAAAAABEVRYWFgAAAAtAAADY29tbWVudABCaWdTb3VuZEJhbmsuY29tAFRZRVIAAAAMAAADMjAxNAAAAAAAAAAAAAD/4xjEAAAAAAAAAAAASW5mbwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7v////////////////////////////////////////////AAAAAExhdmM1Ni4yNgAAAAAAAAAAAAAAACQCgAAAAAAAAAGGaO7WxAAAAAAAAAAAAAAAAAAAAAD/4xjEAAPAAAGkAAAAIAAANIAAAARMQU1FMy45OS41VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";
+
 /**
  * The first chunk is kept short so audio starts quickly; later ones are longer
  * because they are generated while the previous chunk is still playing.
@@ -98,7 +102,16 @@ export function useCopilotSpeech({ neural }: { neural: boolean }) {
 
   const enabledRef = useRef(false);
   const neuralRef = useRef(neural);
+  /**
+   * One element reused for every reply, rather than a new Audio() each time.
+   *
+   * Phone browsers only allow playback on an element that has already played
+   * once inside a real tap. A fresh element has not, so replies were silent on
+   * mobile while working on desktop. `unlock()` is called from the tap that
+   * starts the microphone or sends a message.
+   */
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const unlockedRef = useRef(false);
   const urlsRef = useRef<string[]>([]);
   const controllersRef = useRef<AbortController[]>([]);
   /**
@@ -131,12 +144,49 @@ export function useCopilotSpeech({ neural }: { neural: boolean }) {
     return () => window.speechSynthesis.removeEventListener?.("voiceschanged", warm);
   }, []);
 
+  /** The shared element, created once. */
+  const getAudio = useCallback(() => {
+    if (!audioRef.current && typeof Audio !== "undefined") {
+      const el = new Audio();
+      el.preload = "auto";
+      audioRef.current = el;
+    }
+    return audioRef.current;
+  }, []);
+
+  /**
+   * Must run inside a user gesture. Playing a silent clip marks the element as
+   * user-started, after which later programmatic plays are allowed.
+   */
+  const unlock = useCallback(() => {
+    if (unlockedRef.current) return;
+    const el = getAudio();
+    if (!el) return;
+    unlockedRef.current = true;
+    try {
+      el.src = SILENT_MP3;
+      el.muted = true;
+      void el.play().then(
+        () => {
+          el.pause();
+          el.currentTime = 0;
+          el.muted = false;
+        },
+        () => {
+          el.muted = false;
+        }
+      );
+    } catch {
+      el.muted = false;
+    }
+  }, [getAudio]);
+
   const releaseAudio = useCallback(() => {
     for (const controller of controllersRef.current) controller.abort();
     controllersRef.current = [];
 
+    // The element is kept — it holds the unlock. Only its source is cleared.
     const audio = audioRef.current;
-    audioRef.current = null;
     if (audio) {
       // Detach first. Clearing the source fires an `error` event, and with the
       // handler still attached that re-triggered the fallback and spoke the
@@ -236,8 +286,14 @@ export function useCopilotSpeech({ neural }: { neural: boolean }) {
         urlsRef.current.push(url);
         request(index + 1 + PREFETCH);
 
-        const audio = new Audio(url);
-        audioRef.current = audio;
+        const audio = getAudio();
+        if (!audio) {
+          speakInBrowser(clean, run);
+          return;
+        }
+        audio.onended = null;
+        audio.onerror = null;
+        audio.src = url;
         audio.onended = () => {
           if (run !== runRef.current) return;
           audio.onended = null;
@@ -262,7 +318,7 @@ export function useCopilotSpeech({ neural }: { neural: boolean }) {
 
       void playFrom(0);
     },
-    [releaseAudio, speakInBrowser, stop]
+    [getAudio, releaseAudio, speakInBrowser, stop]
   );
 
   const toggle = useCallback(() => {
@@ -279,5 +335,5 @@ export function useCopilotSpeech({ neural }: { neural: boolean }) {
     });
   }, [stop]);
 
-  return { available, enabled, speaking, speak, stop, toggle };
+  return { available, enabled, speaking, speak, stop, toggle, unlock };
 }
