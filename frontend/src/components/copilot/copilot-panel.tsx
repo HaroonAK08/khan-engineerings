@@ -37,6 +37,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useCopilotDictation } from "./use-copilot-dictation";
 import { useCopilotSpeech } from "./use-copilot-speech";
+import { useVoiceActivity } from "./use-voice-activity";
 
 type ChatLine = {
   id: string;
@@ -204,6 +205,7 @@ export function CopilotPanel({
   }, [lines.length]);
 
   const speech = useCopilotSpeech({ neural: neuralVoice, chunked: chunkSpeech });
+  const voiceActivity = useVoiceActivity();
 
   const push = useCallback(
     (role: ChatLine["role"], text: string, downloads?: CopilotDownload[]) => {
@@ -286,6 +288,8 @@ export function CopilotPanel({
     const timer = setTimeout(() => startMic(), 500);
     return () => clearTimeout(timer);
   }, [handsFree, open, busy, assistantSpeaking, proposal, micLive, lines.length, startMic]);
+
+  // Never leave the microphone or the voice running behind a closed panel.
   const stopSpeech = speech.stop;
   useEffect(() => {
     if (open) return;
@@ -293,6 +297,36 @@ export function CopilotPanel({
     stopSpeech();
     setHandsFree(false);
   }, [open, micLive, stopMic, stopSpeech]);
+
+  /**
+   * Talk over the assistant to interrupt it.
+   *
+   * While a reply is being read aloud, a second microphone stream watches for
+   * the user starting to speak. It is opened with echo cancellation so the
+   * assistant's own voice does not trigger it. On real speech the playback
+   * stops and the microphone opens — what reaching for the button would do.
+   */
+  const { watch: watchForSpeech, stop: stopWatching } = voiceActivity;
+  useEffect(() => {
+    if (!open || !handsFree || !assistantSpeaking || micLive) {
+      stopWatching();
+      return undefined;
+    }
+    void watchForSpeech(() => {
+      stopSpeech();
+      startMic();
+    });
+    return () => stopWatching();
+  }, [
+    open,
+    handsFree,
+    assistantSpeaking,
+    micLive,
+    watchForSpeech,
+    stopWatching,
+    stopSpeech,
+    startMic,
+  ]);
 
   async function confirm(force = false) {
     if (!proposal || !conversationId) return;

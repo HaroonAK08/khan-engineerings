@@ -32,6 +32,8 @@ const CustomerInstrument = require("../customers/customer-instrument.model");
 const ProductionBatch = require("../production/production.model");
 const Purchase = require("../purchases/purchase.model");
 const PartyGroup = require("../party-groups/party-group.model");
+const partyPriceService = require("../party-prices/party-product-price.service");
+const PartyProductPrice = require("../party-prices/party-product-price.model");
 const Product = require("../products/product.model");
 const { EXPENSE_CATEGORIES } = require("../domain/mfg.constants");
 const { resolve, explainFailure } = require("./copilot.resolve");
@@ -86,6 +88,63 @@ async function must(kind, query, label) {
     throw err;
   }
   return found;
+}
+
+
+/**
+ * Resolve a product for a particular party, preferring ones they actually buy.
+ *
+ * The catalogue has many near-identical names ("Nissan sp", "Nissan Fr",
+ * "Nissan TK20 sp"), and a plain name match picks between them on spelling
+ * alone. A party usually buys the same few, so a remembered price or past
+ * builty is better evidence than one more matching letter.
+ */
+async function resolveProductForParty(customerId, query) {
+  try {
+    const known = await PartyProductPrice.find({ customer: customerId })
+      .populate("product", "name nameUr sku weightKg family isActive")
+      .lean();
+    const candidates = known.map((row) => row.product).filter((p) => p && p.isActive !== false);
+    if (candidates.length) {
+      const hit = await resolveAmong(candidates, query);
+      if (hit) return { id: String(hit._id), label: hit.name, fromHistory: true };
+    }
+  } catch {
+    // Fall through to the catalogue-wide search.
+  }
+  return must("product", query, "Product");
+}
+
+/** Exact or confident match within a short list of the party's own products. */
+async function resolveAmong(products, query) {
+  const { score } = require("./copilot.resolve");
+  const ranked = products
+    .map((p) => ({ p, s: Math.max(score(query, p.name), score(query, p.nameUr || ""), score(query, p.sku || "")) }))
+    .filter((r) => r.s >= 70)
+    .sort((a, b) => b.s - a.s);
+  if (!ranked.length) return null;
+  if (ranked.length === 1 || ranked[0].s - ranked[1].s >= 15) return ranked[0].p;
+  return null;
+}
+
+/** Finished pieces on hand, keyed by product id. */
+async function finishedStockMap() {
+  try {
+    const stock = await inventoryService.getFinishedStock({});
+    return new Map((stock.items || []).map((i) => [String(i.productId || i.id), i.quantity]));
+  } catch {
+    return new Map();
+  }
+}
+
+/** The most recent builty numbers, so the model can follow the house pattern. */
+async function recentBuiltyNumbers(limit = 5) {
+  const rows = await Builty.find({})
+    .select("builtyNo")
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .lean();
+  return rows.map((r) => r.builtyNo).filter(Boolean);
 }
 
 const EXPENSE_CATEGORY_IDS = EXPENSE_CATEGORIES.map((c) => c.id);
@@ -513,7 +572,7 @@ const writeTools = [
     name: "create_builty",
     kind: "write",
     description:
-      "Create a builty (sales invoice) for a party with one or more product lines. Each line is priced either by rate per kg (the usual way) or as a fixed amount per piece. This ships finished stock and adds to the party's balance.",
+      "Create a builty (sales invoice) for a party with one or more product lines. Leave the rate out when the user does not say one — the party's agreed rate is used automatically, and you are told which rate was applied. Each line is priced by rate per kg (the usual way) or as a fixed amount per piece.",
     input_schema: {
       type: "object",
       properties: {
@@ -529,7 +588,10 @@ const writeTools = [
             properties: {
               productName: { type: "string" },
               quantity: { type: "number", description: "Pieces" },
-              ratePerKg: { type: "number", description: "Rate per kg pricing" },
+              ratePerKg: {
+                type: "number",
+                description: "Only when the user states a rate. Otherwise omit and the party's usual rate is used.",
+              },
               fixedAmount: { type: "number", description: "Fixed price per piece instead" },
             },
             required: ["productName", "quantity"],
@@ -544,33 +606,64 @@ const writeTools = [
     async prepare(input) {
       const party = await must("party", input.partyName, "Party");
       const builtyNo = String(input.builtyNo || "").trim();
-      if (!builtyNo) throw httpError("Ask the user for the builty number");
+      if (!builtyNo) {
+        const recent = await recentBuiltyNumbers();
+        throw httpError(
+          `Ask the user for the builty number.${recent.length ? ` The last ones used were ${recent.join(", ")}.` : ""}`
+        );
+      }
       if (!Array.isArray(input.items) || input.items.length === 0) {
         throw httpError("Add at least one product line");
       }
       const date = asDate(input.builtyDate);
+      const stock = await finishedStockMap();
 
       const lines = [];
       const rows = [];
+      const applied = [];
+      const short = [];
       let subtotal = 0;
+
       for (const raw of input.items) {
-        const match = await must("product", raw.productName, "Product");
+        const match = await resolveProductForParty(party.id, raw.productName);
+        if (match.error) throw httpError(match.error);
         const product = await Product.findById(match.id).lean();
         const quantity = positive(raw.quantity, "Quantity");
-        const hasRate = Number(raw.ratePerKg) > 0;
-        const hasFixed = Number(raw.fixedAmount) > 0;
+
+        let hasRate = Number(raw.ratePerKg) > 0;
+        let hasFixed = Number(raw.fixedAmount) > 0;
+        let ratePerKg = hasRate ? money(raw.ratePerKg) : 0;
+        let fixedAmount = hasFixed ? money(raw.fixedAmount) : 0;
+        let source = "as given";
+
+        // No rate stated: use what this party is normally charged, which is
+        // remembered from their previous builties.
         if (!hasRate && !hasFixed) {
-          throw httpError(
-            `Ask the user for the rate per kg (or a fixed amount) for "${product.name}"`
-          );
+          const remembered = await partyPriceService
+            .getOne(party.id, match.id)
+            .catch(() => null);
+          if (remembered?.pricingMode === "fixed" && remembered.unitPrice > 0) {
+            hasFixed = true;
+            fixedAmount = money(remembered.unitPrice);
+            source = "party's usual fixed price";
+          } else if (remembered?.ratePerKg > 0) {
+            hasRate = true;
+            ratePerKg = money(remembered.ratePerKg);
+            source = "party's usual rate";
+          } else {
+            throw httpError(
+              `"${product.name}" has no agreed rate for ${party.label} yet — ask the user for the rate per kg.`
+            );
+          }
         }
+
         const weightKg = Number(product.weightKg) || 0;
         if (hasRate && weightKg <= 0) {
           throw httpError(
             `"${product.name}" has no weight set, so a per-kg rate cannot be used. Ask for a fixed amount.`
           );
         }
-        const unitPrice = hasRate ? money(weightKg * raw.ratePerKg) : money(raw.fixedAmount);
+        const unitPrice = hasRate ? money(weightKg * ratePerKg) : fixedAmount;
         const lineTotal = money(quantity * unitPrice);
         subtotal += lineTotal;
 
@@ -578,20 +671,32 @@ const writeTools = [
           product: match.id,
           quantity,
           pricingMode: hasRate ? "rate_kg" : "fixed",
-          ratePerKg: hasRate ? money(raw.ratePerKg) : 0,
-          fixedAmount: hasFixed ? money(raw.fixedAmount) : undefined,
+          ratePerKg: hasRate ? ratePerKg : 0,
+          ...(hasFixed ? { fixedAmount } : {}),
         });
+
         rows.push({
           label: `${quantity} × ${product.name}`,
           value: hasRate
-            ? `${rs(raw.ratePerKg)}/kg × ${weightKg} kg = ${rs(lineTotal)}`
+            ? `${rs(ratePerKg)}/kg × ${weightKg} kg = ${rs(lineTotal)}`
             : `${rs(unitPrice)} each = ${rs(lineTotal)}`,
         });
+        if (source !== "as given") applied.push(`${product.name}: ${source}`);
+
+        const onHand = stock.get(String(match.id));
+        if (onHand != null && onHand < quantity) {
+          short.push(`${product.name} (${onHand} in stock, ${quantity} going out)`);
+        }
       }
 
       const discount = money(input.discountAmount || 0);
       const total = money(subtotal - discount);
       const paid = money(input.amountPaid || 0);
+
+      const notes = [];
+      if (applied.length) notes.push(`Rate taken from history — ${applied.join("; ")}.`);
+      if (short.length) notes.push(`Short on stock: ${short.join("; ")}.`);
+      notes.push("Finished stock will be reduced for each line.");
 
       return {
         input: {
@@ -615,7 +720,7 @@ const writeTools = [
             { label: "Total", value: rs(total) },
             ...(paid > 0 ? [{ label: "Paid now", value: rs(paid) }] : []),
           ],
-          note: "Finished stock will be reduced for each line.",
+          note: notes.join(" "),
         },
       };
     },
@@ -633,6 +738,7 @@ const writeTools = [
       };
     },
   },
+
   {
     name: "create_claim",
     kind: "write",

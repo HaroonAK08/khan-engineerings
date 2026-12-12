@@ -28,6 +28,7 @@ const financeService = require("../finance/finance.service");
 const Builty = require("../builty/builty.model");
 const ProductionBatch = require("../production/production.model");
 const ProductModel = require("../products/product.model");
+const partyPriceService = require("../party-prices/party-product-price.service");
 const { SCREEN_IDS, RECORD_PAGES, RECORD_TYPES, findScreen, screenList } = require("./copilot.screens");
 const { resolve, explainFailure } = require("./copilot.resolve");
 const {
@@ -1285,6 +1286,48 @@ const readTools = [
       return {
         navigation: { href: match.href, label: match.label },
         message: `Opening ${match.label}. Say so in one short line; do not describe the page, you cannot see it.`,
+      };
+    },
+  },
+  {
+    name: "get_party_prices",
+    kind: "read",
+    description:
+      "The rates one party is normally charged, per product, remembered from their previous builties. Use for 'usman auto ko nissan kis rate pe dete hain', or to check a rate before making a builty.",
+    input_schema: {
+      type: "object",
+      properties: { partyName: { type: "string" } },
+      required: ["partyName"],
+    },
+    async run({ partyName }) {
+      const found = await need("party", partyName);
+      if (found.error) return found.error;
+      const rows = await partyPriceService.listForCustomer(found.id);
+      if (!rows.length) {
+        return `${found.label} has no remembered rates yet — nothing has been sold to them, or rates were given each time.`;
+      }
+      // Rows carry product ids; names are looked up in one query.
+      const products = await ProductModel.find({ _id: { $in: rows.map((r) => r.product) } })
+        .select("name weightKg")
+        .lean();
+      const byId = new Map(products.map((p) => [String(p._id), p]));
+
+      return {
+        party: found.label,
+        count: rows.length,
+        prices: rows
+          .map((r) => {
+            const p = byId.get(String(r.product));
+            return {
+              product: p?.name || "(removed product)",
+              weightKg: p?.weightKg ?? null,
+              ...(r.pricingMode === "fixed"
+                ? { fixedPerPiece: money(r.unitPrice) }
+                : { ratePerKg: money(r.ratePerKg) }),
+            };
+          })
+          .filter((r) => r.product !== "(removed product)")
+          .slice(0, 40),
       };
     },
   },
