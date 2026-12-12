@@ -326,7 +326,7 @@ async function chat({ userId, conversationId, message, pageContext }) {
           type: "tool_result",
           tool_use_id: call.id,
           content:
-            "Prepared and shown to the user as a confirmation card. Nothing has been saved yet. Tell them briefly what is ready and ask them to confirm. Do not call this tool again.",
+            "Prepared and shown to the user as a confirmation card. Nothing has been saved yet. Say briefly what is ready and ask them to confirm, then stop for this turn. If they then ask for a change — a different rate, quantity, date, party or line — call this tool again with the corrected arguments so a new card replaces the old one. Never say something has been changed without preparing it again; the card is the only thing that gets saved.",
         });
       } catch (err) {
         results.push({
