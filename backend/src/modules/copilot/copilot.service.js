@@ -487,6 +487,9 @@ async function status() {
     // Empty means requests go straight to the Anthropic API.
     baseUrl: client.baseURL(),
     neuralVoice: engines.edge || engines.piper,
+    // False where every request needs a new connection, so the client sends
+    // the whole reply at once instead of a request per sentence.
+    chunkSpeech: tts.keepsConnectionsWarm(),
     // "edge" = Microsoft neural voices, "piper" = local model, "" = browser only.
     voiceEngine: engines.edge ? "edge" : engines.piper ? "piper" : "",
   };

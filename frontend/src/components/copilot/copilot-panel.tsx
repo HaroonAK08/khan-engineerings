@@ -136,6 +136,7 @@ export function CopilotPanel({
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [neuralVoice, setNeuralVoice] = useState(false);
+  const [chunkSpeech, setChunkSpeech] = useState(true);
   /**
    * Set when the mic is opened by tapping it, and kept on between turns so the
    * conversation can continue without reaching for the button each time.
@@ -152,6 +153,7 @@ export function CopilotPanel({
       .then((s) => {
         setConfigured(s.configured);
         setNeuralVoice(Boolean(s.neuralVoice));
+        setChunkSpeech(s.chunkSpeech !== false);
       })
       .catch(() => setConfigured(false));
   }, [open, configured]);
@@ -201,7 +203,7 @@ export function CopilotPanel({
     if (view) view.scrollTop = view.scrollHeight;
   }, [lines.length]);
 
-  const speech = useCopilotSpeech({ neural: neuralVoice });
+  const speech = useCopilotSpeech({ neural: neuralVoice, chunked: chunkSpeech });
 
   const push = useCallback(
     (role: ChatLine["role"], text: string, downloads?: CopilotDownload[]) => {

@@ -95,13 +95,14 @@ function pickVoice(urdu: boolean) {
   return null;
 }
 
-export function useCopilotSpeech({ neural }: { neural: boolean }) {
+export function useCopilotSpeech({ neural, chunked }: { neural: boolean; chunked: boolean }) {
   const [enabled, setEnabled] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [available, setAvailable] = useState(false);
 
   const enabledRef = useRef(false);
   const neuralRef = useRef(neural);
+  const chunkedRef = useRef(chunked);
   /**
    * One element reused for every reply, rather than a new Audio() each time.
    *
@@ -119,6 +120,10 @@ export function useCopilotSpeech({ neural }: { neural: boolean }) {
    * it and bail out, so a cancelled reply can never resume playing later.
    */
   const runRef = useRef(0);
+
+  useEffect(() => {
+    chunkedRef.current = chunked;
+  }, [chunked]);
 
   useEffect(() => {
     neuralRef.current = neural;
@@ -248,7 +253,9 @@ export function useCopilotSpeech({ neural }: { neural: boolean }) {
         return;
       }
 
-      const chunks = splitForSpeech(clean);
+      // One request when the server cannot keep a connection open — splitting
+      // would just pay the connection cost again for each sentence.
+      const chunks = chunkedRef.current ? splitForSpeech(clean) : [clean];
       const pending = new Map<number, Promise<string | null>>();
 
       const request = (index: number) => {

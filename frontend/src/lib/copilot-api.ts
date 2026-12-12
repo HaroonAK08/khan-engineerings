@@ -60,6 +60,11 @@ export type CopilotStatus = {
   model: string;
   /** True when the server has Piper installed and can return neural audio. */
   neuralVoice: boolean;
+  /**
+   * Whether splitting a reply into sentences is worth it. False on serverless,
+   * where each request pays a fresh connection, so the whole reply goes at once.
+   */
+  chunkSpeech?: boolean;
 };
 
 export async function getCopilotStatus() {

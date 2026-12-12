@@ -44,6 +44,22 @@ const ENGINE_PREFERENCE = process.env.COPILOT_TTS_ENGINE || "auto";
 const MAX_CHARS = 1200;
 const TIMEOUT_MS = 20_000;
 
+/**
+ * Whether holding a socket open between requests actually pays off.
+ *
+ * On a long-running server it does: a reply costs about 600ms and splitting it
+ * into sentences gets audio started sooner. On serverless each invocation can
+ * land on a fresh instance with no socket, so every extra request pays another
+ * connection — two to four seconds — and Microsoft throttles rapid
+ * reconnections on top. There, one request for the whole reply is faster.
+ */
+function keepsConnectionsWarm() {
+  if (process.env.COPILOT_TTS_CHUNKED) {
+    return process.env.COPILOT_TTS_CHUNKED !== "false";
+  }
+  return !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME;
+}
+
 let engineCache = null;
 /**
  * When Edge cannot be reached, stop trying for a while. Without this every
@@ -246,4 +262,12 @@ function run(command, args, stdin = null) {
   });
 }
 
-module.exports = { isAvailable, synthesize, isUrduScript, speakable, engines, warmUp };
+module.exports = {
+  isAvailable,
+  synthesize,
+  isUrduScript,
+  speakable,
+  engines,
+  warmUp,
+  keepsConnectionsWarm,
+};
