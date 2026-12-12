@@ -162,51 +162,76 @@ export function CopilotPanel({
   }, [open, configured]);
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 80);
+    if (!open) return;
+    setTimeout(() => inputRef.current?.focus(), 80);
+    // Opening the panel is a tap, so it can stand as the gesture that both
+    // unlocks audio and starts listening. Saves tapping the microphone before
+    // every session.
+    speech.unlock();
+    setHandsFree(true);
+    // speech.unlock is stable; re-running on anything else would restart the
+    // session mid-conversation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   /**
    * Keep the newest content in view.
    *
-   * Watching state was not enough: the live transcript grows while the user
-   * speaks, confirm cards and download buttons appear after their message, and
-   * a reply can be long. A ResizeObserver follows the content itself, so any
-   * growth scrolls. It stops following once the user scrolls up to read
-   * something, and resumes when they return to the bottom.
+   * Three things change the transcript's height: new messages, a reply or card
+   * rendering, and the live transcript growing word by word while the user
+   * speaks. A ResizeObserver catches size changes but not text replaced inside
+   * an existing bubble, so a MutationObserver watches the subtree as well.
+   * Both scroll on the next frame, once layout has settled.
+   *
+   * Following stops while the user is reading further up, and resumes when
+   * they come back to the bottom or anything new arrives.
    */
   const stickToBottom = useRef(true);
+  const scrollToEnd = useCallback(() => {
+    const view = scrollRef.current;
+    if (!view) return;
+    stickToBottom.current = true;
+    requestAnimationFrame(() => {
+      view.scrollTop = view.scrollHeight;
+    });
+  }, []);
+
   useEffect(() => {
     const view = scrollRef.current;
     const content = contentRef.current;
     if (!view || !content) return undefined;
 
-    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 60;
+    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 80;
     const onScroll = () => {
       stickToBottom.current = atBottom();
     };
+
+    let frame = 0;
     const follow = () => {
-      if (stickToBottom.current) view.scrollTop = view.scrollHeight;
+      if (!stickToBottom.current) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        view.scrollTop = view.scrollHeight;
+      });
     };
 
     view.addEventListener("scroll", onScroll, { passive: true });
-    const observer = new ResizeObserver(follow);
-    observer.observe(content);
+    const resize = new ResizeObserver(follow);
+    resize.observe(content);
+    const mutate = new MutationObserver(follow);
+    mutate.observe(content, { childList: true, subtree: true, characterData: true });
     follow();
 
     return () => {
+      cancelAnimationFrame(frame);
       view.removeEventListener("scroll", onScroll);
-      observer.disconnect();
+      resize.disconnect();
+      mutate.disconnect();
     };
     // Re-attached on every open: the sheet builds fresh nodes each time, and an
     // observer left on the old ones silently stops following.
   }, [open]);
 
-  // A new message always pulls the view back down, even after reading up.
-  useEffect(() => {
-    stickToBottom.current = true;
-    const view = scrollRef.current;
-    if (view) view.scrollTop = view.scrollHeight;
-  }, [lines.length]);
 
   const speech = useCopilotSpeech({ neural: neuralVoice, chunked: chunkSpeech });
   const voiceActivity = useVoiceActivity();
@@ -274,6 +299,11 @@ export function CopilotPanel({
   // stable values rather than the hook object, which is new on every render.
   const { listening: micLive, stop: stopMic, start: startMic } = dictation;
 
+  // Anything new pulls the view back down, even after reading further up.
+  useEffect(() => {
+    scrollToEnd();
+  }, [lines.length, proposal, busy, micLive, scrollToEnd]);
+
   /**
    * Hands-free: speaking is what opens the microphone.
    *
@@ -300,23 +330,35 @@ export function CopilotPanel({
 
   const { watch: watchForSpeech, stop: stopWatching } = voiceActivity;
   useEffect(() => {
-    // Not while thinking, not while a card waits, not while already recording.
-    if (!open || !handsFree || micLive || busy || proposal) {
+    // A waiting card does not stop it: saying "rate 300 kar do" is how a card
+    // gets corrected, so the microphone has to stay ready.
+    if (!open || !handsFree || micLive || busy) {
       stopWatching();
       return undefined;
     }
-    void watchForSpeech(() => {
-      // Speaking over a reply cuts it off, which is what tapping would do.
-      stopSpeech();
-      startMic();
-    });
-    return () => stopWatching();
+
+    // While a reply is being read out, recognition cannot run — it would
+    // transcribe the assistant. Only here is the microphone level used, to
+    // notice the user talking over it.
+    if (assistantSpeaking) {
+      void watchForSpeech(() => {
+        stopSpeech();
+        startMic();
+      });
+      return () => stopWatching();
+    }
+
+    // Otherwise recognition itself does the listening, which is what detects
+    // speech reliably. It waits indefinitely rather than closing after a few
+    // seconds of quiet.
+    stopWatching();
+    const timer = setTimeout(() => startMic({ waitForever: true }), 300);
+    return () => clearTimeout(timer);
   }, [
     open,
     handsFree,
     micLive,
     busy,
-    proposal,
     assistantSpeaking,
     watchForSpeech,
     stopWatching,
@@ -507,7 +549,7 @@ export function CopilotPanel({
               )}
               {handsFree && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Microphone paused until you choose.
+                  Say a change, or confirm.
                 </p>
               )}
 

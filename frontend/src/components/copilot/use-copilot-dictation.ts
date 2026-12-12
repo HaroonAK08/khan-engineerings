@@ -126,20 +126,30 @@ export function useCopilotDictation({
     []
   );
 
-  const start = useCallback(() => {
-    if (!recognizer.current) return;
-    finalText.current = "";
-    setInterim("");
-    setListening(true);
-    // Stopping on silence sends whatever was said, exactly as a second tap
-    // on the mic would.
-    autoStop.current = () => {
-      const spoken = stop();
-      if (!spoken) onIdleRef.current?.();
-    };
-    armSilenceRef.current?.(FIRST_WORD_MS);
-    recognizer.current.start();
-  }, [stop]);
+  /**
+   * `waitForever` keeps the microphone open until something is actually said,
+   * instead of closing after the usual grace period. Hands-free uses it so the
+   * assistant stays ready between turns without the user tapping again;
+   * detecting speech with recognition itself is far more reliable than
+   * watching the microphone level for it.
+   */
+  const start = useCallback(
+    ({ waitForever = false }: { waitForever?: boolean } = {}) => {
+      if (!recognizer.current) return;
+      finalText.current = "";
+      setInterim("");
+      setListening(true);
+      // Stopping on silence sends whatever was said, exactly as a second tap
+      // on the mic would.
+      autoStop.current = () => {
+        const spoken = stop();
+        if (!spoken) onIdleRef.current?.();
+      };
+      if (!waitForever) armSilenceRef.current?.(FIRST_WORD_MS);
+      recognizer.current.start();
+    },
+    [stop]
+  );
 
   const toggle = useCallback(() => {
     if (listening) stop();
