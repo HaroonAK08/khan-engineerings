@@ -8,6 +8,7 @@ import {
   FileText,
   Loader2,
   Mic,
+  ScrollText,
   Send,
   Sparkles,
   Trash2,
@@ -65,12 +66,13 @@ function pageLabel(pathname: string | null) {
   return hit ? hit[1] : null;
 }
 
-const SUGGESTIONS = [
-  "How much scrap and daig do we have?",
-  "Who owes the most money?",
-  "Show this month's sales",
-  "What is low in stock?",
-];
+/**
+ * Builties are what this is used for all day, so the empty panel offers that
+ * one thing rather than a menu. The message is Roman Urdu because the
+ * assistant answers in whatever language it is addressed in, and that is the
+ * language the shop floor works in.
+ */
+const NEW_BUILTY_PROMPT = "Nayi builty banani hai";
 
 let lineId = 0;
 function nextId() {
@@ -195,7 +197,9 @@ export function CopilotPanel({
       view.removeEventListener("scroll", onScroll);
       observer.disconnect();
     };
-  }, []);
+    // Re-attached on every open: the sheet builds fresh nodes each time, and an
+    // observer left on the old ones silently stops following.
+  }, [open]);
 
   // A new message always pulls the view back down, even after reading up.
   useEffect(() => {
@@ -261,8 +265,9 @@ export function CopilotPanel({
     // Anything already typed stays in front of what was spoken, so half-typing
     // a message and finishing it out loud does not drop the typed part.
     onComplete: (spoken) => void send([input.trim(), spoken].filter(Boolean).join(" ")),
-    // Silence with nothing said means nobody is there — stop reopening the mic.
-    onIdle: () => setHandsFree(false),
+    // Silence just hands back to the level watcher, which waits indefinitely
+    // without holding speech recognition open.
+    onIdle: () => undefined,
   });
 
   // Never leave the microphone live behind a closed panel. Depends on the two
@@ -270,24 +275,19 @@ export function CopilotPanel({
   const { listening: micLive, stop: stopMic, start: startMic } = dictation;
 
   /**
-   * Hands-free turn-taking: reopen the microphone once the assistant has
-   * finished its turn.
+   * Hands-free: speaking is what opens the microphone.
    *
-   * Deliberately waits for speech to finish — listening while the assistant is
-   * talking makes it transcribe its own voice. It also stays shut while a
-   * confirmation card is up, because that turn needs a decision, not a
-   * sentence.
+   * Rather than holding speech recognition open and timing out, a cheap
+   * microphone stream watches the level and starts recognition only when the
+   * user actually speaks. That covers both waiting between turns and talking
+   * over a reply, and it does not expire, so the assistant stays ready for as
+   * long as hands-free is on.
+   *
+   * The stream is opened with echo cancellation, so the assistant's own voice
+   * does not trigger it. It stays shut while a confirmation card is up, since
+   * that turn needs a decision rather than a sentence.
    */
   const assistantSpeaking = speech.speaking;
-  useEffect(() => {
-    if (!handsFree || !open) return undefined;
-    if (busy || assistantSpeaking || proposal || micLive) return undefined;
-    if (!lines.length) return undefined;
-
-    // A beat of silence so the tail of the audio never reaches the microphone.
-    const timer = setTimeout(() => startMic(), 500);
-    return () => clearTimeout(timer);
-  }, [handsFree, open, busy, assistantSpeaking, proposal, micLive, lines.length, startMic]);
 
   // Never leave the microphone or the voice running behind a closed panel.
   const stopSpeech = speech.stop;
@@ -298,21 +298,15 @@ export function CopilotPanel({
     setHandsFree(false);
   }, [open, micLive, stopMic, stopSpeech]);
 
-  /**
-   * Talk over the assistant to interrupt it.
-   *
-   * While a reply is being read aloud, a second microphone stream watches for
-   * the user starting to speak. It is opened with echo cancellation so the
-   * assistant's own voice does not trigger it. On real speech the playback
-   * stops and the microphone opens — what reaching for the button would do.
-   */
   const { watch: watchForSpeech, stop: stopWatching } = voiceActivity;
   useEffect(() => {
-    if (!open || !handsFree || !assistantSpeaking || micLive) {
+    // Not while thinking, not while a card waits, not while already recording.
+    if (!open || !handsFree || micLive || busy || proposal) {
       stopWatching();
       return undefined;
     }
     void watchForSpeech(() => {
+      // Speaking over a reply cuts it off, which is what tapping would do.
       stopSpeech();
       startMic();
     });
@@ -320,8 +314,10 @@ export function CopilotPanel({
   }, [
     open,
     handsFree,
-    assistantSpeaking,
     micLive,
+    busy,
+    proposal,
+    assistantSpeaking,
     watchForSpeech,
     stopWatching,
     stopSpeech,
@@ -440,25 +436,27 @@ export function CopilotPanel({
           )}
 
           {lines.length === 0 && configured !== false && (
-            <div className="space-y-3 pt-2">
-              <p className="text-sm text-muted-foreground">
-                Ask about stock, balances or sales — or tell me what to record.
+            <div className="space-y-4 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  speech.unlock();
+                  void send(NEW_BUILTY_PROMPT);
+                }}
+                className="flex w-full items-center gap-3 rounded-lg border-2 border-primary/50 bg-primary/5 px-4 py-3 text-start hover:bg-primary/10"
+              >
+                <ScrollText className="size-5 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold">New builty</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Party, builty number, product and quantity — the rate is filled in
+                  </span>
+                </span>
+              </button>
+
+              <p className="text-xs text-muted-foreground">
+                Or just ask — stock, balances, sales, payments, reports.
               </p>
-              <div className="flex flex-col gap-2">
-                {SUGGESTIONS.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => {
-                      speech.unlock();
-                      void send(s);
-                    }}
-                    className="rounded-lg border border-border px-3 py-2 text-start text-sm hover:bg-muted"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
             </div>
           )}
 
