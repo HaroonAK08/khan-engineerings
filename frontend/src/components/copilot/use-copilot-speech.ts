@@ -282,10 +282,13 @@ export function useCopilotSpeech({ neural, chunked }: { neural: boolean; chunked
           return;
         }
 
-        // Only the first chunk falls back to the browser: switching voices
-        // halfway through a reply sounds worse than dropping the rest.
+        // When the server has a neural voice, stay silent rather than finish
+        // in the browser's own. Swapping to a different voice mid-conversation
+        // — usually a different gender, and poor with numbers — reads as a
+        // fault, not a fallback. Browser speech is only for servers with no
+        // voice at all.
         if (!url) {
-          if (index === 0) speakInBrowser(clean, run);
+          if (!neuralRef.current && index === 0) speakInBrowser(clean, run);
           else setSpeaking(false);
           return;
         }
@@ -311,14 +314,14 @@ export function useCopilotSpeech({ neural, chunked }: { neural: boolean; chunked
           if (run !== runRef.current) return;
           audio.onended = null;
           audio.onerror = null;
-          if (index === 0) speakInBrowser(clean, run);
+          if (!neuralRef.current && index === 0) speakInBrowser(clean, run);
           else setSpeaking(false);
         };
         try {
           await audio.play();
         } catch {
           if (run !== runRef.current) return;
-          if (index === 0) speakInBrowser(clean, run);
+          if (!neuralRef.current && index === 0) speakInBrowser(clean, run);
           else setSpeaking(false);
         }
       };

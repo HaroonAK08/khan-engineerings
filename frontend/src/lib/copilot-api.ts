@@ -112,16 +112,28 @@ export async function cancelCopilotProposal(input: {
  * server has no Piper installed so the caller can fall back to browser speech.
  */
 export async function fetchCopilotSpeech(text: string, signal?: AbortSignal) {
-  try {
-    const { data } = await api.post<Blob>(
-      "/copilot/speak",
-      { text },
-      { responseType: "blob", signal, timeout: 30_000 }
-    );
-    return URL.createObjectURL(data);
-  } catch {
-    return null;
+  // Synthesis occasionally fails — a dropped socket to the voice service, or a
+  // cold serverless instance. One retry turns almost all of those into a
+  // normal reply instead of a jarring switch to the browser's own voice.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const { data } = await api.post<Blob>(
+        "/copilot/speak",
+        { text },
+        { responseType: "blob", signal, timeout: 30_000 }
+      );
+      return URL.createObjectURL(data);
+    } catch (err) {
+      if (signal?.aborted) return null;
+      // A missing engine will fail the same way every time; only transient
+      // failures are worth a second go.
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 503 && attempt === 0) return null;
+      if (attempt === 1) return null;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
   }
+  return null;
 }
 
 /**
