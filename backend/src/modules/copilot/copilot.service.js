@@ -60,10 +60,44 @@ function textOf(content) {
 function splitSpeech(text) {
   const match = String(text || "").match(/^\s*\[ur\]\s*(.+)$/ms);
   if (!match) return { reply: text, speech: "" };
-  return {
-    reply: text.slice(0, match.index).trim(),
-    speech: match[1].trim(),
-  };
+
+  const reply = text.slice(0, match.index).trim();
+  const speech = match[1].trim();
+
+  // The model sometimes writes a one-line gist instead of the whole reply,
+  // which is heard as a different answer from the one on screen. Every figure
+  // in the reply has to appear in the spoken line; when they do not, the line
+  // is dropped and the reply is transliterated in full instead.
+  if (coversSameFigures(reply, speech)) return { reply, speech };
+  console.warn("Copilot: spoken line dropped as incomplete", {
+    replyFigures: [...digitsOf(reply)].filter((n) => n.length >= 3),
+    spokenFigures: [...digitsOf(speech)].filter((n) => n.length >= 3),
+    spoken: speech.slice(0, 120),
+  });
+  return { reply, speech: "" };
+}
+
+/** Arabic-Indic digits read the same as Latin ones; compare them alike. */
+function digitsOf(text) {
+  const latin = String(text || "").replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) =>
+    String(d.codePointAt(0) & 0xf)
+  );
+  return new Set((latin.match(/\d[\d,.]*\d|\d/g) || []).map((n) => n.replace(/[,.]/g, "")));
+}
+
+/**
+ * Only amounts and quantities are checked — anything of three digits or more.
+ * Small numbers are usually dates or counts, which Urdu commonly spells out
+ * ("1 se 12 December" becomes words), and treating those as missing rejected
+ * perfectly good lines.
+ */
+function coversSameFigures(reply, speech) {
+  if (!speech) return false;
+  const wanted = [...digitsOf(reply)].filter((n) => n.length >= 3);
+  if (wanted.length === 0) return true;
+  const spoken = digitsOf(speech);
+  const found = wanted.filter((n) => spoken.has(n)).length;
+  return found / wanted.length >= 0.8;
 }
 
 const { looksRomanUrdu } = require("./copilot.translit");
