@@ -164,13 +164,12 @@ export function CopilotPanel({
   useEffect(() => {
     if (!open) return;
     setTimeout(() => inputRef.current?.focus(), 80);
-    // Opening the panel is a tap, so it can stand as the gesture that both
-    // unlocks audio and starts listening. Saves tapping the microphone before
-    // every session.
+    // Opening the panel is a tap, so it stands as the gesture that lets audio
+    // play later. Listening still waits for the microphone button — opening
+    // the assistant to read something should not switch the microphone on.
     speech.unlock();
-    setHandsFree(true);
-    // speech.unlock is stable; re-running on anything else would restart the
-    // session mid-conversation.
+    // speech.unlock is stable; re-running on anything else would interrupt a
+    // reply being read out.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
