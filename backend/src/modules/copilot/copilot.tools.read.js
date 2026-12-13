@@ -30,7 +30,8 @@ const ProductionBatch = require("../production/production.model");
 const ProductModel = require("../products/product.model");
 const partyPriceService = require("../party-prices/party-product-price.service");
 const { SCREEN_IDS, RECORD_PAGES, RECORD_TYPES, findScreen, screenList } = require("./copilot.screens");
-const { resolve, explainFailure } = require("./copilot.resolve");
+const { resolve, explainFailure, normalize } = require("./copilot.resolve");
+const CopilotAlias = require("./copilot.alias.model");
 const {
   SIMPLE_REPORTS,
   SUBJECT_REPORTS,
@@ -79,8 +80,26 @@ const readTools = [
       required: ["query"],
     },
     async run({ query }) {
+      // Spellings taught earlier are checked here too. Searching is where the
+      // assistant goes when a name means nothing to it, and a name learned
+      // last week is no use if only the recording tools can see it.
+      const spoken = normalize(query);
+      const taught = spoken
+        ? await CopilotAlias.findOne({
+            $or: [{ spoken }, { tight: spoken.replace(/\s+/g, "") }],
+          }).lean()
+        : null;
+
       const { results } = await reportsService.globalSearch({ q: query, limit: 6 });
       const out = {};
+      if (taught) {
+        out.knownAs = {
+          saidAs: query,
+          means: taught.targetLabel,
+          kind: taught.kind,
+          note: `"${query}" was recorded earlier as meaning ${taught.targetLabel}. Use that unless the user says otherwise.`,
+        };
+      }
       for (const [key, rows] of Object.entries(results)) {
         if (rows.length) out[key] = rows.map((r) => ({ label: r.label, meta: r.meta }));
       }

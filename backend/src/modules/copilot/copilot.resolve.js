@@ -14,6 +14,32 @@ const Product = require("../products/product.model");
 const Worker = require("../workers/worker.model");
 const Salesman = require("../salesmen/salesman.model");
 const PartyGroup = require("../party-groups/party-group.model");
+const { AsyncLocalStorage } = require("async_hooks");
+const CopilotAlias = require("./copilot.alias.model");
+
+/**
+ * Every name looked up during one turn.
+ *
+ * Learning a spelling cannot be left to the assistant deciding to record it —
+ * asked to pay a salary it does the salary, and the bookkeeping is skipped.
+ * The service pairs a failed lookup with the record the user names next, and
+ * writes the alias itself.
+ *
+ * AsyncLocalStorage rather than a module-level array, so two requests being
+ * served at once cannot read each other's lookups.
+ */
+const turnLookups = new AsyncLocalStorage();
+
+function recordLookup(entry) {
+  turnLookups.getStore()?.push(entry);
+}
+
+/** Run `fn` with a fresh log, and hand back whatever was looked up. */
+async function withLookupLog(fn) {
+  const log = [];
+  const value = await turnLookups.run(log, fn);
+  return { value, log };
+}
 
 /** Strip punctuation, collapse spaces, keep Urdu codepoints. */
 function normalize(value) {
@@ -157,6 +183,54 @@ async function resolveGroup(query) {
   return decide(query, matches, "group");
 }
 
+/**
+ * A spelling taught earlier wins outright.
+ *
+ * These are corrections the user made by hand, so they beat any score the
+ * matcher could work out — that is the whole point of recording them. A stale
+ * one, pointing at a record since deleted, is ignored rather than trusted.
+ */
+async function fromAlias(kind, query) {
+  const spoken = normalize(query);
+  if (!spoken) return null;
+  const tight = spoken.replace(/\s+/g, "");
+
+  // Exact first, then ignoring spacing, so "s a r" and "sar" both land.
+  const alias =
+    (await CopilotAlias.findOne({ kind, spoken }).lean()) ||
+    (await CopilotAlias.findOne({ kind, tight }).lean());
+  if (!alias) return null;
+
+  const exists = await recordExists(kind, alias.target);
+  if (!exists) return null;
+
+  // Fire and forget: usage counts are for pruning, never worth a failed turn.
+  CopilotAlias.updateOne(
+    { _id: alias._id },
+    { $inc: { hits: 1 }, $set: { lastUsedAt: new Date() } }
+  ).catch(() => {});
+
+  return { ok: true, id: String(alias.target), label: exists, score: 100, viaAlias: true };
+}
+
+const MODELS = {
+  party: Customer,
+  customer: Customer,
+  supplier: Supplier,
+  product: Product,
+  worker: Worker,
+  salesman: Salesman,
+  group: PartyGroup,
+};
+
+/** @returns the record's name, or null when it is gone. */
+async function recordExists(kind, id) {
+  const Model = MODELS[kind];
+  if (!Model) return null;
+  const doc = await Model.findById(id).select("name").lean();
+  return doc?.name || null;
+}
+
 const RESOLVERS = {
   party: resolveCustomer,
   customer: resolveCustomer,
@@ -173,7 +247,49 @@ async function resolve(kind, query) {
   if (!String(query || "").trim()) {
     return { ok: false, reason: "not_found", kind, query: "", candidates: [] };
   }
-  return fn(query);
+
+  const taught = await fromAlias(kind, query).catch(() => null);
+  if (taught) {
+    recordLookup({ kind, query, ok: true, viaAlias: true, label: taught.label });
+    return taught;
+  }
+
+  const result = await fn(query);
+  recordLookup({
+    kind,
+    query,
+    ok: Boolean(result.ok),
+    viaAlias: false,
+    id: result.ok ? result.id : null,
+    label: result.ok ? result.label : null,
+  });
+  return result;
+}
+
+/**
+ * Record that `spoken` means this record, so the same mangling is recognised
+ * next time. Teaching an existing spelling re-points it.
+ */
+async function rememberAlias(kind, spokenRaw, targetId, targetLabel, userId = null) {
+  const spoken = normalize(spokenRaw);
+  if (!spoken) throw new Error("Nothing to remember");
+  if (!MODELS[kind]) throw new Error(`Cannot remember a "${kind}"`);
+
+  await CopilotAlias.findOneAndUpdate(
+    { kind, spoken },
+    {
+      $set: {
+        tight: spoken.replace(/\s+/g, ""),
+        target: targetId,
+        targetLabel,
+        lastUsedAt: new Date(),
+        createdBy: userId,
+      },
+      $setOnInsert: { hits: 0 },
+    },
+    { upsert: true }
+  );
+  return { kind, spoken, targetLabel };
 }
 
 /**
@@ -181,15 +297,22 @@ async function resolve(kind, query) {
  * an instruction because it is returned as a tool_result, not shown to the user.
  */
 function explainFailure(result) {
+  // The reminder to record the spelling lives here rather than only in the
+  // system prompt: this is the text the model is reading at the moment it
+  // matters, and a nudge buried in a long prompt was being passed over.
+  const teach = `Once they say which ${result.kind} they meant, call remember_name with kind "${result.kind}" and spokenAs "${result.query}", so this spelling is recognised next time.`;
+
   if (result.reason === "not_found") {
-    return `No ${result.kind} matches "${result.query}". Tell the user it was not found and ask them to confirm the name. Do not invent one.`;
+    return `No ${result.kind} matches "${result.query}". Tell the user it was not found and ask them to confirm the name. Do not invent one. ${teach}`;
   }
   const list = result.candidates.map((c) => `- ${c.label}`).join("\n");
-  return `"${result.query}" matches more than one ${result.kind}:\n${list}\nAsk the user which one they mean. Do not pick for them.`;
+  return `"${result.query}" matches more than one ${result.kind}:\n${list}\nAsk the user which one they mean. Do not pick for them. ${teach}`;
 }
 
 module.exports = {
   normalize,
+  rememberAlias,
+  withLookupLog,
   score,
   resolve,
   resolveCustomer,

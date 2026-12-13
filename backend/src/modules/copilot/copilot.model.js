@@ -42,6 +42,15 @@ const conversationSchema = new mongoose.Schema(
     title: { type: String, trim: true, default: "New chat" },
     messages: { type: [messageSchema], default: [] },
     pendingProposal: { type: pendingProposalSchema, default: null },
+    /**
+     * A name that could not be matched, kept until the user says which record
+     * they meant — then the two are recorded together as an alias.
+     */
+    pendingNameMiss: {
+      kind: { type: String, default: "" },
+      query: { type: String, default: "" },
+      at: { type: Date, default: null },
+    },
     /** Cumulative token spend, so cost per conversation is visible */
     inputTokens: { type: Number, default: 0 },
     outputTokens: { type: Number, default: 0 },

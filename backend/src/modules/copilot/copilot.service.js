@@ -11,6 +11,7 @@
 const crypto = require("crypto");
 const { CopilotConversation, CopilotAudit } = require("./copilot.model");
 const { toolDefinitions, getTool } = require("./copilot.tools");
+const { withLookupLog, rememberAlias } = require("./copilot.resolve");
 const { buildSystemPrompt } = require("./copilot.prompt");
 const client = require("./copilot.client");
 const tts = require("./copilot.tts");
@@ -102,6 +103,51 @@ function coversSameFigures(reply, speech) {
 
 const { looksRomanUrdu } = require("./copilot.translit");
 
+/** A miss older than this is unrelated to whatever is being said now. */
+const NAME_MISS_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Turn "the name you gave did not match" plus "I meant this one" into an alias.
+ *
+ * The two happen on different turns — one asks, the next answers — so the miss
+ * is held on the conversation until a record of the same kind is matched.
+ * Doing it here rather than asking the assistant to record it is the
+ * difference between always and sometimes.
+ */
+async function learnFromLookups(conv, lookups, userId) {
+  const missed = lookups.filter((l) => !l.ok);
+  const matched = lookups.filter((l) => l.ok && !l.viaAlias);
+
+  const pending = conv.pendingNameMiss;
+  const stillFresh =
+    pending?.query && pending.at && Date.now() - pending.at.getTime() < NAME_MISS_TTL_MS;
+
+  if (stillFresh) {
+    const answer = matched.find((l) => l.kind === pending.kind);
+    // Only when the user actually said something different; repeating the same
+    // name back would teach a record to mean itself.
+    if (answer && normalizeName(answer.query) !== normalizeName(pending.query)) {
+      try {
+        await rememberAlias(pending.kind, pending.query, answer.id, answer.label, userId);
+      } catch {
+        // Learning a name is never worth failing the user's actual request.
+      }
+      conv.pendingNameMiss = undefined;
+      return;
+    }
+  }
+
+  // Nothing resolved it this turn: hold the newest miss for the next one.
+  if (missed.length) {
+    const last = missed[missed.length - 1];
+    conv.pendingNameMiss = { kind: last.kind, query: last.query, at: new Date() };
+  }
+}
+
+function normalizeName(value) {
+  return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 /** How many recent user turns to look at when guessing the language. */
 const LANGUAGE_WINDOW = 6;
 
@@ -151,6 +197,75 @@ async function loadConversation(userId, conversationId) {
   return conv;
 }
 
+
+/**
+ * Fields the Messages API accepts on each block it is sent back.
+ *
+ * Replies are stored exactly as the provider returned them, and providers add
+ * their own fields — OpenRouter tags tool calls with `caller`, which Anthropic
+ * rejects. Mongo also drops an empty `input: {}`, leaving a tool call without
+ * the field the API requires. Either one makes the whole conversation
+ * unusable, with no clue as to which message is at fault, so everything is
+ * rebuilt from known fields before being replayed.
+ */
+const REPLAYABLE_FIELDS = {
+  text: ["type", "text"],
+  image: ["type", "source"],
+  tool_use: ["type", "id", "name", "input"],
+  tool_result: ["type", "tool_use_id", "content", "is_error"],
+};
+
+function replayableBlock(block) {
+  if (!block || typeof block !== "object") return null;
+  // Thinking can only be sent back when extended thinking is on, and the
+  // provider sometimes returns one with no text at all.
+  if (block.type === "thinking" || block.type === "redacted_thinking") return null;
+
+  const fields = REPLAYABLE_FIELDS[block.type];
+  if (!fields) return null;
+
+  const out = {};
+  for (const field of fields) {
+    if (block[field] !== undefined && block[field] !== null) out[field] = block[field];
+  }
+  if (block.type === "tool_use" && typeof out.input !== "object") out.input = {};
+  if (block.type === "text" && !String(out.text).trim()) return null;
+  if (block.type === "tool_result" && out.content === undefined) out.content = "";
+  return out;
+}
+
+/**
+ * Rebuild a stored turn. Returns null for anything with nothing left to send,
+ * such as a turn that was only a thinking block.
+ */
+function replayableMessage(message) {
+  const { role, content } = message;
+  if (typeof content === "string") {
+    return content.trim() ? { role, content } : null;
+  }
+  if (!Array.isArray(content)) return null;
+  const blocks = content.map(replayableBlock).filter(Boolean);
+  return blocks.length ? { role, content: blocks } : null;
+}
+
+/** A result whose call was dropped is rejected, so drop those too. */
+function dropOrphanToolResults(messages) {
+  const calls = new Set();
+  for (const m of messages) {
+    if (!Array.isArray(m.content)) continue;
+    for (const b of m.content) if (b.type === "tool_use") calls.add(b.id);
+  }
+  return messages
+    .map((m) => {
+      if (!Array.isArray(m.content)) return m;
+      const blocks = m.content.filter(
+        (b) => b.type !== "tool_result" || calls.has(b.tool_use_id)
+      );
+      return blocks.length ? { ...m, content: blocks } : null;
+    })
+    .filter(Boolean);
+}
+
 /**
  * Only the fields the API needs, trimmed to the replay window.
  *
@@ -164,9 +279,12 @@ async function loadConversation(userId, conversationId) {
  * runs past a couple of exchanges.
  */
 function replayMessages(conv) {
-  const messages = conv.messages
-    .slice(-HISTORY_LIMIT)
-    .map((m) => ({ role: m.role, content: m.content }));
+  const messages = dropOrphanToolResults(
+    conv.messages
+      .slice(-HISTORY_LIMIT)
+      .map((m) => replayableMessage({ role: m.role, content: m.content }))
+      .filter(Boolean)
+  );
 
   const last = messages[messages.length - 1];
   if (!last) return messages;
@@ -205,9 +323,9 @@ function recordUsage(conv, response) {
  * Any throw becomes a tool_result the model can recover from — a failed lookup
  * should make it ask a question, not crash the turn.
  */
-async function runReadTool(tool, input) {
+async function runReadTool(tool, input, ctx) {
   try {
-    const result = await tool.run(input || {});
+    const result = await tool.run(input || {}, ctx);
     if (typeof result === "string") {
       return { content: capToolResult(result), download: null, navigation: null };
     }
@@ -264,6 +382,7 @@ async function chat({ userId, conversationId, message, pageContext }) {
   /** Screen the user asked to be taken to, if any. */
   let navigation = null;
 
+  const { log: lookups } = await withLookupLog(async () => {
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const response = await client.createMessage({
       system,
@@ -302,8 +421,12 @@ async function chat({ userId, conversationId, message, pageContext }) {
         continue;
       }
 
-      if (tool.kind === "read") {
-        const { content, download, navigation: nav } = await runReadTool(tool, call.input);
+      // Memory tools touch only the alias store, so like reads they run now
+      // rather than waiting behind a confirmation card.
+      if (tool.kind === "read" || tool.kind === "memory") {
+        const { content, download, navigation: nav } = await runReadTool(tool, call.input, {
+          userId,
+        });
         if (download) downloads.push(download);
         // Last one wins: two navigations in a turn would fight each other.
         if (nav) navigation = nav;
@@ -355,9 +478,14 @@ async function chat({ userId, conversationId, message, pageContext }) {
     speech = "";
   }
 
+  });
+
   if (!reply && !proposal) {
     reply = "I could not work that out. Could you say it a different way?";
   }
+
+  // A name the user has just settled is worth keeping, whatever else happened.
+  await learnFromLookups(conv, lookups, userId);
 
   await conv.save();
 

@@ -2,8 +2,9 @@
 
 const { readTools } = require("./copilot.tools.read");
 const { writeTools } = require("./copilot.tools.write");
+const { memoryTools } = require("./copilot.tools.memory");
 
-const ALL_TOOLS = [...readTools, ...writeTools];
+const ALL_TOOLS = [...readTools, ...memoryTools, ...writeTools];
 
 const BY_NAME = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
 
