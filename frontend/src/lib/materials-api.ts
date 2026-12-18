@@ -1,12 +1,23 @@
 import { api } from "@/lib/api";
-import { cachedGet, invalidateReference, referenceKey } from "@/lib/reference-cache";
+import {
+  cachedGet,
+  invalidateReference,
+  referenceKey,
+} from "@/lib/reference-cache";
 import { openDuplicateConfirm } from "@/lib/duplicate-confirm";
 import { useLocaleStore } from "@/stores/locale-store";
-import type { LedgerEntry, Purchase, PurchaseReport, StockSummary, Supplier } from "@/types/materials";
+import type {
+  LedgerEntry,
+  Purchase,
+  PurchaseReport,
+  StockSummary,
+  Supplier,
+} from "@/types/materials";
 
 export function apiError(err: unknown, fallback: string) {
   if (err && typeof err === "object" && "response" in err) {
-    const data = (err as { response?: { data?: { message?: string } } }).response?.data;
+    const data = (err as { response?: { data?: { message?: string } } })
+      .response?.data;
     return data?.message ?? fallback;
   }
   return fallback;
@@ -16,7 +27,10 @@ export function isSameDayDuplicate(err: unknown): boolean {
   if (!err || typeof err !== "object" || !("response" in err)) return false;
   const response = (
     err as {
-      response?: { status?: number; data?: { code?: string; message?: string } };
+      response?: {
+        status?: number;
+        data?: { code?: string; message?: string };
+      };
     }
   ).response;
   if (response?.data?.code === "SAME_DAY_DUPLICATE") return true;
@@ -30,32 +44,40 @@ export function isSameDayDuplicate(err: unknown): boolean {
 }
 
 export function confirmSameDayDuplicate(err: unknown): Promise<boolean> {
-  const raw = apiError(err, "Trying to create a duplicate entry on the same day.");
+  const raw = apiError(
+    err,
+    "Trying to create a duplicate entry on the same day.",
+  );
   const message = raw
     .replace(/\s*Do you want to continue\??\s*$/i, "")
     .replace(/\s*OK\s*=\s*continue.*$/i, "")
     .trim();
 
   return openDuplicateConfirm(
-    message || "Trying to create a duplicate entry on the same day."
+    message || "Trying to create a duplicate entry on the same day.",
   );
 }
 
 export async function withSameDayConfirm<T>(
-  run: (confirmDuplicate: boolean) => Promise<T>
-): Promise<{ result: T; cancelled: false } | { result: null; cancelled: true }> {
+  run: (confirmDuplicate: boolean) => Promise<T>,
+): Promise<
+  { result: T; cancelled: false } | { result: null; cancelled: true }
+> {
   try {
     return { result: await run(false), cancelled: false };
   } catch (err) {
     if (!isSameDayDuplicate(err)) throw err;
-    if (!(await confirmSameDayDuplicate(err))) return { result: null, cancelled: true };
+    if (!(await confirmSameDayDuplicate(err)))
+      return { result: null, cancelled: true };
     return { result: await run(true), cancelled: false };
   }
 }
 
 export async function listSuppliers(params?: { q?: string; active?: string }) {
   return cachedGet(referenceKey("suppliers", params), async () => {
-    const { data } = await api.get<{ suppliers: Supplier[] }>("/suppliers", { params });
+    const { data } = await api.get<{ suppliers: Supplier[] }>("/suppliers", {
+      params,
+    });
     return data.suppliers;
   });
 }
@@ -70,6 +92,9 @@ export async function getSupplier(id: string) {
       totalPurchases: number;
       totalPaid: number;
       totalDue: number;
+      totalDiscount?: number;
+      discountedPurchases?: number;
+      totalKg?: number;
     };
   }>(`/suppliers/${id}`);
   return data;
@@ -85,7 +110,10 @@ export async function createSupplier(body: Partial<Supplier>) {
 export async function updateSupplier(id: string, body: Partial<Supplier>) {
   // Writes change this list — drop the shared reference cache.
   invalidateReference("suppliers");
-  const { data } = await api.patch<{ supplier: Supplier }>(`/suppliers/${id}`, body);
+  const { data } = await api.patch<{ supplier: Supplier }>(
+    `/suppliers/${id}`,
+    body,
+  );
   return data.supplier;
 }
 
@@ -101,7 +129,9 @@ export async function listPurchases(params?: {
   dateTo?: string;
   q?: string;
 }) {
-  const { data } = await api.get<{ purchases: Purchase[] }>("/purchases", { params });
+  const { data } = await api.get<{ purchases: Purchase[] }>("/purchases", {
+    params,
+  });
   return data.purchases;
 }
 
@@ -112,6 +142,12 @@ export async function createPurchase(body: {
   ratePerKg?: number;
   totalAmount?: number;
   freightAmount?: number;
+  discountAmount?: number;
+  discountBasis?: "total" | "per_kg";
+  discountPerKg?: number;
+  discountPercent?: number;
+  discountType?: "cash" | "advance";
+  discountNotes?: string;
   amountPaid?: number;
   vehicleNo?: string;
   purchaseDate: string;
@@ -132,14 +168,23 @@ export async function updatePurchase(
     ratePerKg: number;
     totalAmount: number;
     freightAmount: number;
+    discountAmount?: number;
+    discountBasis?: "total" | "per_kg";
+    discountPerKg?: number;
+    discountPercent?: number;
+    discountType?: "cash" | "advance";
+    discountNotes?: string;
     amountPaid: number;
     vehicleNo: string;
     purchaseDate: string;
     invoiceNo: string;
     notes: string;
-  }>
+  }>,
 ) {
-  const { data } = await api.patch<{ purchase: Purchase }>(`/purchases/${id}`, body);
+  const { data } = await api.patch<{ purchase: Purchase }>(
+    `/purchases/${id}`,
+    body,
+  );
   return data.purchase;
 }
 
@@ -152,24 +197,32 @@ export async function getStock() {
   return data.stock;
 }
 
-export async function getPurchaseReport(params?: {
-  dateFrom?: string;
-  dateTo?: string;
-  supplier?: string;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: PurchaseReport }>("/purchases/reports", { signal, params });
+export async function getPurchaseReport(
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    supplier?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: PurchaseReport }>(
+    "/purchases/reports",
+    { signal, params },
+  );
   return data.report;
 }
 
 export async function getLedger(supplierId: string) {
   const { data } = await api.get<{ entries: LedgerEntry[]; balance: number }>(
-    `/suppliers/${supplierId}/ledger`
+    `/suppliers/${supplierId}/ledger`,
   );
   return data;
 }
 
 export async function getAllSupplierLedger() {
-  const { data } = await api.get<{ entries: LedgerEntry[] }>("/suppliers/ledger/all");
+  const { data } = await api.get<{ entries: LedgerEntry[] }>(
+    "/suppliers/ledger/all",
+  );
   return data.entries;
 }
 
@@ -179,14 +232,17 @@ export async function recordPayment(
     amount: number;
     entryDate?: string;
     notes?: string;
+    method?: "cash" | "cheque" | "online" | "bank" | "other";
+    sourceInstrument?: string;
+    sourceParty?: string;
     purchaseId?: string;
     appliesTo?: string;
     confirmDuplicate?: boolean;
-  }
+  },
 ) {
   const { data } = await api.post<{ entry: LedgerEntry; balance: number }>(
     `/suppliers/${supplierId}/ledger/payments`,
-    body
+    body,
   );
   return data;
 }
@@ -194,29 +250,29 @@ export async function recordPayment(
 export async function updateLedgerEntry(
   supplierId: string,
   entryId: string,
-  body: Partial<{ amount: number; entryDate: string; notes: string }>
+  body: Partial<{ amount: number; entryDate: string; notes: string }>,
 ) {
   const { data } = await api.patch<{ entry: LedgerEntry; balance: number }>(
     `/suppliers/${supplierId}/ledger/${entryId}`,
-    body
+    body,
   );
   return data;
 }
 
 export async function deleteLedgerEntry(supplierId: string, entryId: string) {
   const { data } = await api.delete<{ balance: number }>(
-    `/suppliers/${supplierId}/ledger/${entryId}`
+    `/suppliers/${supplierId}/ledger/${entryId}`,
   );
   return data;
 }
 
 export async function recordAdjustment(
   supplierId: string,
-  body: { amount: number; entryDate?: string; notes?: string }
+  body: { amount: number; entryDate?: string; notes?: string },
 ) {
   const { data } = await api.post<{ entry: LedgerEntry; balance: number }>(
     `/suppliers/${supplierId}/ledger/adjustments`,
-    body
+    body,
   );
   return data;
 }

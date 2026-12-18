@@ -47,9 +47,11 @@ async function list({ q, active } = {}) {
 async function listAllLedger() {
   return LedgerEntry.find({})
     .populate("supplier", "name nameUr")
+    .populate("sourceParty", "name")
+    .populate("sourceInstrument", "amount dueDate status")
     .populate(
       "purchase",
-      "quantityKg ratePerKg invoiceNo materialType totalAmount freightAmount amountPaid balance purchaseDate notes"
+      "quantityKg ratePerKg invoiceNo materialType totalAmount freightAmount discountAmount discountBasis discountPerKg discountPercent discountType amountPaid balance purchaseDate notes"
     )
     .sort({ entryDate: -1, createdAt: -1 });
 }
@@ -81,9 +83,14 @@ async function getWithBalance(id) {
         $group: {
           _id: null,
           totalPurchases: {
-            $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] },
+            $sum: { $subtract: [{ $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] }, { $ifNull: ["$discountAmount", 0] }] },
           },
           purchaseCount: { $sum: 1 },
+          totalDiscount: { $sum: { $ifNull: ["$discountAmount", 0] } },
+          discountedPurchases: {
+            $sum: { $cond: [{ $gt: [{ $ifNull: ["$discountAmount", 0] }, 0] }, 1, 0] },
+          },
+          totalKg: { $sum: "$quantityKg" },
         },
       },
     ]),
@@ -113,6 +120,9 @@ async function getWithBalance(id) {
       purchaseCount: purchaseStats[0]?.purchaseCount || 0,
       totalPurchases,
       totalPaid,
+      totalDiscount: roundMoney(purchaseStats[0]?.totalDiscount || 0),
+      discountedPurchases: purchaseStats[0]?.discountedPurchases || 0,
+      totalKg: purchaseStats[0]?.totalKg || 0,
       totalDue: roundMoney(previousPending + totalPurchases),
     },
   };

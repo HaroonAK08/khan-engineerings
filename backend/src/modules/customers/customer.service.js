@@ -3,6 +3,7 @@ const Customer = require("./customer.model");
 const CustomerLedgerEntry = require("./customer-ledger.model");
 const CustomerPayment = require("./customer-payment.model");
 const CustomerInstrument = require("./customer-instrument.model");
+const LedgerEntry = require("../ledger/ledger.model");
 const Builty = require("../builty/builty.model");
 const PartyGroup = require("../party-groups/party-group.model");
 const {
@@ -138,7 +139,9 @@ async function listLedger(customerId) {
     .sort({ entryDate: -1, createdAt: -1 });
   const [balance, instruments] = await Promise.all([
     getBalance(customerId),
-    CustomerInstrument.find({ customer: customerId }).sort({ dueDate: 1, createdAt: 1 }),
+    CustomerInstrument.find({ customer: customerId })
+      .populate("transfer.supplier", "name nameUr")
+      .sort({ dueDate: 1, createdAt: 1 }),
   ]);
   return { entries, balance, instruments };
 }
@@ -351,10 +354,22 @@ async function removeLedgerEntry(customerId, entryId) {
         await builtyService.reverseSettlementDiscount(payment.discountAllocations);
       }
       await CustomerPayment.deleteOne({ _id: payment._id });
-      await CustomerInstrument.updateMany(
-        { payment: payment._id },
-        { $set: { status: "pending", receivedDate: null, payment: null } }
-      );
+      const linkedInstrument = await CustomerInstrument.findOne({
+        $or: [{ payment: payment._id }, { receivedPayments: payment._id }],
+      });
+      if (linkedInstrument) {
+        const nextReceived = roundMoney(
+          Math.max(0, (linkedInstrument.receivedAmount || 0) - (payment.amount || 0)),
+        );
+        linkedInstrument.receivedAmount = nextReceived;
+        linkedInstrument.receivedPayments = (linkedInstrument.receivedPayments || []).filter(
+          (id) => String(id) !== String(payment._id),
+        );
+        linkedInstrument.status = "pending";
+        linkedInstrument.receivedDate = null;
+        linkedInstrument.payment = linkedInstrument.receivedPayments.at(-1) || null;
+        await linkedInstrument.save();
+      }
     }
   }
   await entry.deleteOne();
@@ -428,17 +443,56 @@ async function createInstrument(customerId, data = {}) {
     recordedDate: parseDate(data.recordedDate || new Date(), "Recorded date"),
     dueDate: parseDate(data.dueDate, "Cheque/promise date"),
     notes: data.notes?.trim() || "",
+    chequeNo: kind === "cheque" ? String(data.chequeNo || "").trim() : "",
+    bank: kind === "cheque" ? String(data.bank || "").trim() : "",
     status: "pending",
   });
   return instrument;
+}
+
+const INSTRUMENT_STATUSES = ["pending", "received", "transferred", "bounced", "cancelled"];
+
+/** Every cheque/promise across all parties, for the cheque register screen. */
+async function listAllInstruments({ status, kind, customer, q, dateFrom, dateTo } = {}) {
+  const filter = {};
+  if (INSTRUMENT_STATUSES.includes(status)) filter.status = status;
+  if (kind === "cheque" || kind === "promise") filter.kind = kind;
+  if (customer && mongoose.Types.ObjectId.isValid(customer)) filter.customer = customer;
+  if (dateFrom || dateTo) {
+    filter.dueDate = {};
+    if (dateFrom) filter.dueDate.$gte = parseDate(dateFrom, "dateFrom");
+    if (dateTo) {
+      const end = parseDate(dateTo, "dateTo");
+      end.setHours(23, 59, 59, 999);
+      filter.dueDate.$lte = end;
+    }
+  }
+  if (q?.trim()) {
+    const term = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const parties = await Customer.find({ name: term }).select("_id").lean();
+    filter.$or = [
+      { chequeNo: term },
+      { bank: term },
+      { notes: term },
+      { customer: { $in: parties.map((p) => p._id) } },
+    ];
+  }
+  return CustomerInstrument.find(filter)
+    .populate("customer", "name")
+    .populate("transfer.supplier", "name nameUr")
+    .sort({ dueDate: 1, createdAt: 1 })
+    .lean();
 }
 
 async function updateInstrument(customerId, instrumentId, data = {}) {
   await getById(customerId);
   const row = await CustomerInstrument.findOne({ _id: instrumentId, customer: customerId });
   if (!row) throw httpError("Cheque/promise not found", 404);
-  if (row.status === "received") {
-    throw httpError("This cheque/promise is already received", 400);
+  if (row.status !== "pending") {
+    throw httpError("Only a pending cheque/promise can be edited", 400);
+  }
+  if ((row.receivedAmount || 0) > 0 && data.amount !== undefined) {
+    throw httpError("A partially received cheque cannot have its original amount edited", 400);
   }
   if (data.kind === "cheque" || data.kind === "promise") row.kind = data.kind;
   if (data.amount !== undefined) {
@@ -455,6 +509,8 @@ async function updateInstrument(customerId, instrumentId, data = {}) {
     row.dueDate = parseDate(data.dueDate, "Cheque/promise date");
   }
   if (data.notes !== undefined) row.notes = String(data.notes).trim();
+  if (data.chequeNo !== undefined) row.chequeNo = String(data.chequeNo).trim();
+  if (data.bank !== undefined) row.bank = String(data.bank).trim();
   await row.save();
   return row;
 }
@@ -463,14 +519,28 @@ async function receiveInstrument(customerId, instrumentId, data = {}) {
   await getById(customerId);
   const row = await CustomerInstrument.findOne({ _id: instrumentId, customer: customerId });
   if (!row) throw httpError("Cheque/promise not found", 404);
-  if (row.status === "received") {
-    throw httpError("This cheque/promise is already received", 400);
+  if (row.status !== "pending") {
+    throw httpError("This cheque/promise is already fully received or transferred", 400);
   }
 
-  const method =
-    data.method || (row.kind === "cheque" ? "cheque" : "cash");
+  const originalAmount = roundMoney(Number(row.amount) || 0);
+  const alreadyReceived = roundMoney(Number(row.receivedAmount) || 0);
+  const remaining = roundMoney(originalAmount - alreadyReceived);
+  if (remaining <= 0) throw httpError("This cheque/promise is already fully received", 400);
+
+  const requested = data.amount === undefined || data.amount === ""
+    ? remaining
+    : roundMoney(Number(data.amount));
+  if (!Number.isFinite(requested) || requested <= 0) {
+    throw httpError("Received amount must be greater than 0", 400);
+  }
+  if (requested > remaining) {
+    throw httpError(`Received amount cannot exceed the remaining ${remaining}`, 400);
+  }
+
+  const method = data.method || (row.kind === "cheque" ? "cheque" : "cash");
   const result = await recordPayment(customerId, {
-    amount: data.amount !== undefined ? data.amount : row.amount,
+    amount: requested,
     paymentDate: data.receivedDate || data.paymentDate || new Date(),
     method,
     notes:
@@ -480,28 +550,79 @@ async function receiveInstrument(customerId, instrumentId, data = {}) {
     confirmDuplicate: data.confirmDuplicate,
   });
 
-  row.status = "received";
+  const newReceivedAmount = roundMoney(alreadyReceived + requested);
+  row.receivedAmount = newReceivedAmount;
+  row.receivedPayments = [...(row.receivedPayments || []), result.payment._id];
   row.receivedDate = parseDate(
     data.receivedDate || data.paymentDate || new Date(),
-    "Received date"
+    "Received date",
   );
   row.payment = result.payment._id;
+  if (newReceivedAmount >= originalAmount) row.status = "received";
   await row.save();
   return {
     instrument: row,
     payment: result.payment,
+    receivedNow: requested,
+    receivedAmount: newReceivedAmount,
+    remainingAmount: roundMoney(originalAmount - newReceivedAmount),
     balance: result.balance,
     previousPending: result.previousPending,
     stats: result.stats,
   };
 }
 
+async function transferInstrument(customerId, instrumentId, data = {}) {
+  const customer = await getById(customerId);
+  const row = await CustomerInstrument.findOne({ _id: instrumentId, customer: customerId });
+  if (!row) throw httpError("Cheque/promise not found", 404);
+  if (row.kind !== "cheque") throw httpError("Only cheques can be transferred", 400);
+  if (row.status !== "pending") throw httpError("Only a pending cheque can be transferred", 400);
+  if ((row.receivedAmount || 0) > 0) {
+    throw httpError("A partially received cheque cannot be transferred", 400);
+  }
+  if (!data.supplierId || !mongoose.isValidObjectId(data.supplierId)) {
+    throw httpError("A valid supplier is required", 400);
+  }
+
+  const ledgerService = require("../ledger/ledger.service");
+  const transferDate = parseDate(data.transferDate || new Date(), "Transfer date");
+  const result = await ledgerService.recordPayment(data.supplierId, {
+    amount: row.amount,
+    entryDate: transferDate,
+    method: "cheque",
+    sourceInstrument: row._id,
+    sourceParty: customer._id,
+    notes:
+      data.notes?.trim() ||
+      `Cheque transferred from ${customer.name}`,
+    confirmDuplicate: data.confirmDuplicate,
+  });
+
+  row.status = "transferred";
+  row.transfer = {
+    supplier: data.supplierId,
+    ledgerEntry: result.entry._id,
+    transferDate,
+    notes: data.notes?.trim() || "",
+  };
+  try {
+    await row.save();
+  } catch (err) {
+    await LedgerEntry.deleteOne({ _id: result.entry._id });
+    await ledgerService.syncSupplierPurchaseBalances(data.supplierId);
+    throw err;
+  }
+
+  return { instrument: row, entry: result.entry, balance: result.balance };
+}
+
 async function removeInstrument(customerId, instrumentId) {
   await getById(customerId);
   const row = await CustomerInstrument.findOne({ _id: instrumentId, customer: customerId });
   if (!row) throw httpError("Cheque/promise not found", 404);
-  if (row.status === "received") {
-    throw httpError("Delete the payment from history instead", 400);
+  if (row.status !== "pending") {
+    throw httpError("Only a pending cheque/promise can be deleted", 400);
   }
   await row.deleteOne();
   return { ok: true };
@@ -520,9 +641,11 @@ module.exports = {
   removeLedgerEntry,
   listInstruments,
   listDueInstruments,
+  listAllInstruments,
   createInstrument,
   updateInstrument,
   receiveInstrument,
+  transferInstrument,
   removeInstrument,
   update,
   remove,

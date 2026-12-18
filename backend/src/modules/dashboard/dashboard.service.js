@@ -46,7 +46,7 @@ async function getCashBalance() {
   const [paymentsIn, incomeIn, supplierOut, mfgOut, otherOut] = await Promise.all([
     sumAmount(CustomerPayment, {}, "amount"),
     sumAmount(FinanceEntry, { type: "income" }, "amount"),
-    sumAmount(LedgerEntry, { type: "payment" }, "amount"),
+    sumAmount(LedgerEntry, { type: "payment", method: { $ne: "cheque" } }, "amount"),
     sumAmount(BatchExpense, {}, "amount"),
     sumAmount(FinanceEntry, { type: "expense" }, "amount"),
   ]);

@@ -26,6 +26,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   SlidersHorizontal,
+  BadgeDollarSign,
 } from "lucide-react";
 import type { MessageKey } from "@/lib/i18n/messages";
 
@@ -54,6 +55,7 @@ export const EXPENSES_CHILDREN: NavChild[] = [
 export const PARTY_CHILDREN: NavChild[] = [
   { labelKey: "nav.party.parties", href: "/dashboard/party", icon: Users, exact: true },
   { labelKey: "nav.party.groups", href: "/dashboard/party/groups", icon: FolderKanban },
+  { labelKey: "nav.cheques", href: "/dashboard/cheques", icon: BadgeDollarSign },
 ];
 
 export const INVENTORY_CHILDREN: NavChild[] = [

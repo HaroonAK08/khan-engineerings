@@ -18,7 +18,13 @@ import {
   type PayablesReport,
 } from "@/lib/reports-api";
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -49,11 +55,15 @@ export default function PayablesReportPage() {
   const query = useResource<PayablesReport | null>(
     queryKeys.reports.one("payables", params),
     (signal) => getPayablesReport(params, signal),
-    { enabled: hydrated, policy: policyForRange(dateTo), revalidateOnMount: true, errorMessage: t("payReports.loadFailed") }
+    {
+      enabled: hydrated,
+      policy: policyForRange(dateTo),
+      revalidateOnMount: true,
+      errorMessage: t("payReports.loadFailed"),
+    },
   );
   const report = query.data ?? null;
   const loading = query.loading;
-
 
   async function onExport(format: "pdf") {
     setExporting(format);
@@ -78,14 +88,20 @@ export default function PayablesReportPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-nameplate text-xl">{t("rep.payTitle")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("payReports.subtitle")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("payReports.subtitle")}
+          </p>
         </div>
         <ExportButtons exporting={exporting} onExport={onExport} />
       </div>
 
       <DateRangeFilter showAll />
 
-      <ReportViewToggle value={view} onChange={setView} modes={["whole", "party"]} />
+      <ReportViewToggle
+        value={view}
+        onChange={setView}
+        modes={["whole", "party"]}
+      />
 
       {loading || !report ? (
         <div className="flex justify-center py-16">
@@ -95,9 +111,13 @@ export default function PayablesReportPage() {
         <>
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-nameplate text-sm">{t("payReports.overall")}</CardTitle>
+              <CardTitle className="text-nameplate text-sm">
+                {t("payReports.overall")}
+              </CardTitle>
               <CardDescription>
-                {isAll ? t("payReports.allDates") : `${dateFrom || "…"} → ${dateTo || "…"}`}
+                {isAll
+                  ? t("payReports.allDates")
+                  : `${dateFrom || "…"} → ${dateTo || "…"}`}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -112,15 +132,23 @@ export default function PayablesReportPage() {
                     label: t("payReports.suppliers"),
                     value: String(report.totals.supplierCount),
                   },
-                  { label: t("payReports.records"), value: String(report.totals.recordCount) },
+                  {
+                    label: t("payReports.records"),
+                    value: String(report.totals.recordCount),
+                  },
                 ].map((s) => (
-                  <div key={s.label} className="rounded-lg border border-border/70 px-4 py-3">
+                  <div
+                    key={s.label}
+                    className="rounded-lg border border-border/70 px-4 py-3"
+                  >
                     <p className="font-data text-[10px] tracking-wider text-muted-foreground uppercase">
                       {s.label}
                     </p>
                     <p
                       className={`font-data mt-1 text-xl ${
-                        "emphasize" in s && s.emphasize ? "text-destructive" : ""
+                        "emphasize" in s && s.emphasize
+                          ? "text-destructive"
+                          : ""
                       }`}
                     >
                       {s.value}
@@ -133,123 +161,152 @@ export default function PayablesReportPage() {
 
           {view === "party" ? (
             <>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-nameplate text-sm">{t("payReports.bySupplier")}</CardTitle>
-            </CardHeader>
-            <CardContent className="px-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("payReports.col.supplier")}</TableHead>
-                    <TableHead className="text-right">{t("payReports.col.count")}</TableHead>
-                    <TableHead className="text-right">{t("payReports.partyTotal")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {report.bySupplier.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={3} className="text-muted-foreground">
-                        {t("payReports.empty")}
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    report.bySupplier.map((s) => (
-                      <TableRow key={s.partyId || s.name}>
-                        <TableCell>
-                          {s.partyId ? (
-                            <Link
-                              href={`/dashboard/suppliers/${s.partyId}`}
-                              className="hover:underline"
-                            >
-                              {s.name}
-                            </Link>
-                          ) : (
-                            s.name
-                          )}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {s.recordCount}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs text-destructive">
-                          {formatMoney(s.balance)}
-                        </TableCell>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-nameplate text-sm">
+                    {t("payReports.bySupplier")}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("payReports.col.supplier")}</TableHead>
+                        <TableHead className="text-right">
+                          {t("payReports.col.count")}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t("payReports.partyTotal")}
+                        </TableHead>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-                {report.bySupplier.length > 0 ? (
-                  <TableFooter>
-                    <TableRow>
-                      <TableCell className="font-medium">{t("payReports.grandTotal")}</TableCell>
-                      <TableCell className="font-data text-right text-xs">
-                        {report.totals.recordCount}
-                      </TableCell>
-                      <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                        {formatMoney(report.totals.totalPayable)}
-                      </TableCell>
-                    </TableRow>
-                  </TableFooter>
-                ) : null}
-              </Table>
-            </CardContent>
-          </Card>
+                    </TableHeader>
+                    <TableBody>
+                      {report.bySupplier.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={3}
+                            className="text-muted-foreground"
+                          >
+                            {t("payReports.empty")}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        report.bySupplier.map((s) => (
+                          <TableRow key={s.partyId || s.name}>
+                            <TableCell>
+                              {s.partyId ? (
+                                <Link
+                                  href={`/dashboard/suppliers/${s.partyId}`}
+                                  className="hover:underline"
+                                >
+                                  {s.name}
+                                </Link>
+                              ) : (
+                                s.name
+                              )}
+                            </TableCell>
+                            <TableCell className="font-data text-right text-xs">
+                              {s.recordCount}
+                            </TableCell>
+                            <TableCell className="font-data text-right text-xs text-destructive">
+                              {formatMoney(s.balance)}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                    {report.bySupplier.length > 0 ? (
+                      <TableFooter>
+                        <TableRow>
+                          <TableCell className="font-medium">
+                            {t("payReports.grandTotal")}
+                          </TableCell>
+                          <TableCell className="font-data text-right text-xs">
+                            {report.totals.recordCount}
+                          </TableCell>
+                          <TableCell className="font-data text-right text-sm font-medium text-destructive">
+                            {formatMoney(report.totals.totalPayable)}
+                          </TableCell>
+                        </TableRow>
+                      </TableFooter>
+                    ) : null}
+                  </Table>
+                </CardContent>
+              </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-nameplate text-sm">{t("payReports.allRecords")}</CardTitle>
-            </CardHeader>
-            <CardContent className="px-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("common.date")}</TableHead>
-                    <TableHead>{t("payReports.col.reference")}</TableHead>
-                    <TableHead>{t("payReports.col.supplier")}</TableHead>
-                    <TableHead>{t("payReports.col.material")}</TableHead>
-                    <TableHead className="text-right">{t("payReports.col.total")}</TableHead>
-                    <TableHead className="text-right">{t("payReports.col.paid")}</TableHead>
-                    <TableHead className="text-right">{t("payReports.col.balance")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {report.records.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-muted-foreground">
-                        {t("payReports.empty")}
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    report.records.map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell className="font-data text-xs whitespace-nowrap">
-                          {formatDate(r.date)}
-                        </TableCell>
-                        <TableCell>
-                          <Link href={r.href} className="font-data text-xs hover:underline">
-                            {r.reference}
-                          </Link>
-                        </TableCell>
-                        <TableCell>{r.partyName}</TableCell>
-                        <TableCell className="capitalize text-muted-foreground">
-                          {r.materialType || "scrap"}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {formatMoney(r.totalAmount)}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {formatMoney(r.amountPaid)}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs text-destructive">
-                          {formatMoney(r.balance)}
-                        </TableCell>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-nameplate text-sm">
+                    {t("payReports.allRecords")}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("common.date")}</TableHead>
+                        <TableHead>{t("payReports.col.reference")}</TableHead>
+                        <TableHead>{t("payReports.col.supplier")}</TableHead>
+                        <TableHead>{t("payReports.col.material")}</TableHead>
+                        <TableHead className="text-right">Discount</TableHead>
+                        <TableHead className="text-right">
+                          {t("payReports.col.total")}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t("payReports.col.paid")}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t("payReports.col.balance")}
+                        </TableHead>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                    </TableHeader>
+                    <TableBody>
+                      {report.records.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={8}
+                            className="text-muted-foreground"
+                          >
+                            {t("payReports.empty")}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        report.records.map((r) => (
+                          <TableRow key={r.id}>
+                            <TableCell className="font-data text-xs whitespace-nowrap">
+                              {formatDate(r.date)}
+                            </TableCell>
+                            <TableCell>
+                              <Link
+                                href={r.href}
+                                className="font-data text-xs hover:underline"
+                              >
+                                {r.reference}
+                              </Link>
+                            </TableCell>
+                            <TableCell>{r.partyName}</TableCell>
+                            <TableCell className="capitalize text-muted-foreground">
+                              {r.materialType || "scrap"}
+                            </TableCell>
+                            <TableCell className="font-data text-right text-xs">
+                              {formatMoney(r.discountAmount || 0)}
+                            </TableCell>
+                            <TableCell className="font-data text-right text-xs">
+                              {formatMoney(r.totalAmount)}
+                            </TableCell>
+                            <TableCell className="font-data text-right text-xs">
+                              {formatMoney(r.amountPaid)}
+                            </TableCell>
+                            <TableCell className="font-data text-right text-xs text-destructive">
+                              {formatMoney(r.balance)}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
             </>
           ) : null}
         </>

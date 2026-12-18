@@ -290,6 +290,9 @@ const writeTools = [
         ratePerKg: { type: "number", description: "Rate per kg. Give this or totalAmount." },
         totalAmount: { type: "number", description: "Material total. Give this or ratePerKg." },
         freightAmount: { type: "number", description: "Freight / transport charge" },
+        discountAmount: { type: "number", description: "Discount value: total discount or discount per kg, according to discountBasis" },
+        discountBasis: { enum: ["total", "per_kg"], description: "Discount on total or discount per kg" },
+        discountType: { enum: ["cash", "advance"] },
         amountPaid: { type: "number", description: "Paid at the time of purchase" },
         purchaseDate: { type: "string", description: "YYYY-MM-DD, defaults to today" },
         vehicleNo: { type: "string" },
@@ -312,6 +315,9 @@ const writeTools = [
       const total = hasTotal ? money(input.totalAmount) : money(quantityKg * input.ratePerKg);
       const rate = hasRate ? money(input.ratePerKg) : money(total / quantityKg);
       const freight = money(input.freightAmount || 0);
+      const discountBasis = input.discountBasis === "per_kg" ? "per_kg" : "total";
+      const discountAmount = money(input.discountAmount || 0);
+      const discount = discountBasis === "per_kg" ? money(discountAmount * quantityKg) : discountAmount;
       const paid = money(input.amountPaid || 0);
       const date = asDate(input.purchaseDate);
 
@@ -323,6 +329,10 @@ const writeTools = [
           ratePerKg: rate,
           totalAmount: total,
           freightAmount: freight,
+          discountAmount: discount,
+          discountBasis,
+          discountPerKg: discountBasis === "per_kg" ? discountAmount : 0,
+          discountType: input.discountType || undefined,
           amountPaid: paid,
           purchaseDate: date,
           vehicleNo: input.vehicleNo || "",
@@ -337,9 +347,10 @@ const writeTools = [
             { label: "Rate", value: `${rs(rate)} / kg` },
             { label: "Material total", value: rs(total) },
             ...(freight > 0 ? [{ label: "Freight", value: rs(freight) }] : []),
-            { label: "Payable", value: rs(total + freight) },
+            ...(discount > 0 ? [{ label: "Discount", value: `−${rs(discount)}` }] : []),
+            { label: "Payable", value: rs(total + freight - discount) },
             ...(paid > 0 ? [{ label: "Paid now", value: rs(paid) }] : []),
-            { label: "Balance", value: rs(total + freight - paid) },
+            { label: "Balance", value: rs(total + freight - discount - paid) },
             { label: "Date", value: date },
           ],
           note: `${quantityKg} kg will be added to ${materialType} stock.`,

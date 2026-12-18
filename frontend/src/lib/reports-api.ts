@@ -59,33 +59,33 @@ export type GroupStatement = {
 
 export async function getCustomerStatement(
   id: string,
-  params?: { dateFrom?: string; dateTo?: string }
+  params?: { dateFrom?: string; dateTo?: string },
 ) {
   const { data } = await api.get<{ statement: Statement }>(
     `/reports/statements/customers/${id}`,
-    { params }
+    { params },
   );
   return data.statement;
 }
 
 export async function getSupplierStatement(
   id: string,
-  params?: { dateFrom?: string; dateTo?: string }
+  params?: { dateFrom?: string; dateTo?: string },
 ) {
   const { data } = await api.get<{ statement: Statement }>(
     `/reports/statements/suppliers/${id}`,
-    { params }
+    { params },
   );
   return data.statement;
 }
 
 export async function getGroupStatement(
   id: string,
-  params?: { dateFrom?: string; dateTo?: string }
+  params?: { dateFrom?: string; dateTo?: string },
 ) {
   const { data } = await api.get<{ statement: GroupStatement }>(
     `/reports/statements/groups/${id}`,
-    { params }
+    { params },
   );
   return data.statement;
 }
@@ -96,7 +96,7 @@ export async function getCustomersOverviewStatement(params?: {
 }) {
   const { data } = await api.get<{ statement: GroupStatement }>(
     "/reports/statements/customers-overview",
-    { params }
+    { params },
   );
   return data.statement;
 }
@@ -110,6 +110,7 @@ export type MoneyRecord = {
   partyName: string;
   partyPhone?: string;
   materialType?: string;
+  discountAmount?: number;
   products?: string[];
   totalAmount: number;
   amountPaid: number;
@@ -160,15 +161,19 @@ export type PayablesReport = {
   records: MoneyRecord[];
 };
 
-export async function getReceivablesReport(params?: {
-  dateFrom?: string;
-  dateTo?: string;
-  groupId?: string;
-  customerId?: string;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: ReceivablesReport }>("/reports/receivables", { signal,
-    params,
-  });
+export async function getReceivablesReport(
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    groupId?: string;
+    customerId?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: ReceivablesReport }>(
+    "/reports/receivables",
+    { signal, params },
+  );
   return data.report;
 }
 
@@ -194,14 +199,17 @@ export type MonthlyReceivablesReport = {
   };
 };
 
-export async function getMonthlyReceivablesReport(params?: {
-  date?: string;
-  year?: string | number;
-  groupId?: string;
-}, signal?: AbortSignal) {
+export async function getMonthlyReceivablesReport(
+  params?: {
+    date?: string;
+    year?: string | number;
+    groupId?: string;
+  },
+  signal?: AbortSignal,
+) {
   const { data } = await api.get<{ report: MonthlyReceivablesReport }>(
     "/reports/monthly-receivables",
-    { signal, params }
+    { signal, params },
   );
   return data.report;
 }
@@ -254,15 +262,19 @@ export type ReceivedReport = {
   records: ReceivedRecord[];
 };
 
-export async function getReceivedReport(params?: {
-  dateFrom?: string;
-  dateTo?: string;
-  groupId?: string;
-  customerId?: string;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: ReceivedReport }>("/reports/received", { signal,
-    params,
-  });
+export async function getReceivedReport(
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    groupId?: string;
+    customerId?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: ReceivedReport }>(
+    "/reports/received",
+    { signal, params },
+  );
   return data.report;
 }
 
@@ -301,21 +313,37 @@ export type PaidReport = {
   records: PaidRecord[];
 };
 
-export async function getPaidReport(params?: {
-  dateFrom?: string;
-  dateTo?: string;
-  supplierId?: string;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: PaidReport }>("/reports/paid", { signal, params });
+export async function getPaidReport(
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    supplierId?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: PaidReport }>("/reports/paid", {
+    signal,
+    params,
+  });
   return data.report;
 }
 
-export async function getPayablesReport(params?: { dateFrom?: string; dateTo?: string }, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: PayablesReport }>("/reports/payables", { signal, params });
+export async function getPayablesReport(
+  params?: { dateFrom?: string; dateTo?: string },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: PayablesReport }>(
+    "/reports/payables",
+    { signal, params },
+  );
   return data.report;
 }
 
-export type PositionMoneyBlock = { total: number; partyCount?: number; supplierCount?: number };
+export type PositionMoneyBlock = {
+  total: number;
+  partyCount?: number;
+  supplierCount?: number;
+};
 
 export type PositionStockBlock = {
   units?: number;
@@ -370,8 +398,14 @@ export type PositionReport = {
   };
 };
 
-export async function getPositionReport(params?: { dateFrom?: string; dateTo?: string }, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: PositionReport }>("/reports/position", { signal, params });
+export async function getPositionReport(
+  params?: { dateFrom?: string; dateTo?: string },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: PositionReport }>(
+    "/reports/position",
+    { signal, params },
+  );
   return data.report;
 }
 
@@ -389,21 +423,22 @@ export type ExportKind =
   | "payables"
   | "position";
 
-export const COMBINED_REPORT_MODULES: Array<{ id: ExportKind; label: string }> = [
-  { id: "position", label: "Company position" },
-  { id: "sales", label: "Sales" },
-  { id: "purchases", label: "Purchases" },
-  { id: "production", label: "Production" },
-  { id: "expenses", label: "Expenses" },
-  { id: "inventory", label: "Inventory" },
-  { id: "finance", label: "Finance" },
-  { id: "receivables", label: "Receivables" },
-  { id: "payables", label: "Payables" },
-];
+export const COMBINED_REPORT_MODULES: Array<{ id: ExportKind; label: string }> =
+  [
+    { id: "position", label: "Company position" },
+    { id: "sales", label: "Sales" },
+    { id: "purchases", label: "Purchases" },
+    { id: "production", label: "Production" },
+    { id: "expenses", label: "Expenses" },
+    { id: "inventory", label: "Inventory" },
+    { id: "finance", label: "Finance" },
+    { id: "receivables", label: "Receivables" },
+    { id: "payables", label: "Payables" },
+  ];
 
 export async function downloadReportExport(
   kind: ExportKind,
-  params: Record<string, string | undefined> & { format: "pdf" }
+  params: Record<string, string | undefined> & { format: "pdf" },
 ) {
   const { format, ...rest } = params;
   const query: Record<string, string> = { format };
@@ -457,10 +492,13 @@ export async function getHandoutPreview(params: {
   if (params.dateFrom) query.dateFrom = params.dateFrom;
   if (params.dateTo) query.dateTo = params.dateTo;
   if (params.language) query.language = params.language;
-  const { data } = await api.get<{ report: CombinedReportPreview }>("/reports/handout", {
-    params: query,
-    timeout: 90_000,
-  });
+  const { data } = await api.get<{ report: CombinedReportPreview }>(
+    "/reports/handout",
+    {
+      params: query,
+      timeout: 90_000,
+    },
+  );
   return data.report;
 }
 
@@ -551,10 +589,13 @@ export async function getCombinedReportPreview(params: {
   if (params.dateTo) query.dateTo = params.dateTo;
   if (params.summaryOnly) query.summaryOnly = "1";
   if (params.language) query.language = params.language;
-  const { data } = await api.get<{ report: CombinedReportPreview }>("/reports/preview", {
-    params: query,
-    timeout: 90_000,
-  });
+  const { data } = await api.get<{ report: CombinedReportPreview }>(
+    "/reports/preview",
+    {
+      params: query,
+      timeout: 90_000,
+    },
+  );
   return data.report;
 }
 
@@ -562,7 +603,7 @@ export async function downloadStatementExport(
   type: "customers" | "suppliers",
   id: string,
   params: { format: "pdf"; dateFrom?: string; dateTo?: string },
-  opts?: { print?: boolean }
+  opts?: { print?: boolean },
 ) {
   const query: Record<string, string> = { format: params.format };
   if (params.dateFrom) query.dateFrom = params.dateFrom;
@@ -585,7 +626,7 @@ export async function downloadStatementExport(
 
 export async function downloadGroupStatementExport(
   id: string,
-  params: { format: "pdf"; dateFrom?: string; dateTo?: string }
+  params: { format: "pdf"; dateFrom?: string; dateTo?: string },
 ) {
   const query: Record<string, string> = { format: params.format };
   if (params.dateFrom) query.dateFrom = params.dateFrom;
@@ -605,14 +646,18 @@ export async function downloadCustomersOverviewExport(params: {
   const query: Record<string, string> = { format: params.format };
   if (params.dateFrom) query.dateFrom = params.dateFrom;
   if (params.dateTo) query.dateTo = params.dateTo;
-  const { data } = await api.get("/reports/export/statements/customers-overview", {
-    params: query,
-    responseType: "blob",
-  });
+  const { data } = await api.get(
+    "/reports/export/statements/customers-overview",
+    {
+      params: query,
+      responseType: "blob",
+    },
+  );
   triggerDownload(data as Blob, "customers-overview-statement.pdf");
 }
 
-export type YearlyCalendarMode = "party" | "group" | "supplier" | "inventory" | "cash";
+export type YearlyCalendarMode =
+  "party" | "group" | "supplier" | "inventory" | "cash";
 export type YearlyDateMode = "single" | "range";
 export type YearlyInventoryFamily = "all" | "hub" | "drum";
 
@@ -644,19 +689,22 @@ export type YearlyCalendarReport = {
   };
 };
 
-export async function getYearlyCalendarReport(params?: {
-  year?: number | string;
-  mode?: YearlyCalendarMode;
-  dateMode?: YearlyDateMode;
-  date?: string;
-  dateFrom?: string;
-  dateTo?: string;
-  family?: YearlyInventoryFamily;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: YearlyCalendarReport }>("/reports/yearly", { signal,
-    params,
-    timeout: 60_000,
-  });
+export async function getYearlyCalendarReport(
+  params?: {
+    year?: number | string;
+    mode?: YearlyCalendarMode;
+    dateMode?: YearlyDateMode;
+    date?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    family?: YearlyInventoryFamily;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: YearlyCalendarReport }>(
+    "/reports/yearly",
+    { signal, params, timeout: 60_000 },
+  );
   return data.report;
 }
 

@@ -17,6 +17,7 @@ type PendingLedgerEntry = {
         invoiceNo?: string;
         totalAmount?: number;
         freightAmount?: number;
+        discountAmount?: number;
         purchaseDate?: string;
       };
 };
@@ -102,7 +103,7 @@ function chargeAmount(entry: PendingLedgerEntry) {
   if (entry.type === "purchase") {
     const purchase = entry.purchase && typeof entry.purchase === "object" ? entry.purchase : null;
     if (purchase) {
-      return roundMoney((purchase.totalAmount || 0) + (purchase.freightAmount || 0));
+      return roundMoney((purchase.totalAmount || 0) + (purchase.freightAmount || 0) - (purchase.discountAmount || 0));
     }
     return roundMoney(entry.amount || 0);
   }

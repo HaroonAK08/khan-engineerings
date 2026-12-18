@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { formatDate, formatMoney } from "@/lib/materials-api";
-import { listDueCustomerInstruments, type CustomerInstrument } from "@/lib/sales-api";
+import {
+  listDueCustomerInstruments,
+  type CustomerInstrument,
+} from "@/lib/sales-api";
 import { useI18n } from "@/hooks/use-i18n";
 import {
   DropdownMenu,
@@ -18,11 +21,14 @@ import { cn } from "@/lib/utils";
 
 function partyIdOf(instrument: CustomerInstrument) {
   if (!instrument.customer) return "";
-  return typeof instrument.customer === "string" ? instrument.customer : instrument.customer._id;
+  return typeof instrument.customer === "string"
+    ? instrument.customer
+    : instrument.customer._id;
 }
 
 function partyNameOf(instrument: CustomerInstrument) {
-  if (!instrument.customer || typeof instrument.customer === "string") return "—";
+  if (!instrument.customer || typeof instrument.customer === "string")
+    return "—";
   return instrument.customer.name || "—";
 }
 
@@ -55,7 +61,7 @@ export function ChequePromiseDueBell() {
         <span
           className={cn(
             "relative flex size-10 items-center justify-center rounded-full",
-            due && "animate-cheque-due text-amber-600 dark:text-amber-300"
+            due && "animate-cheque-due text-amber-600 dark:text-amber-300",
           )}
         >
           <Bell className="size-5" />
@@ -83,7 +89,11 @@ export function ChequePromiseDueBell() {
                 return (
                   <Link
                     key={item._id}
-                    href={id ? `/dashboard/party/customers/${id}` : "/dashboard/party"}
+                    href={
+                      id
+                        ? `/dashboard/party/customers/${id}`
+                        : "/dashboard/party"
+                    }
                     className="block px-3 py-2 text-sm hover:bg-muted"
                   >
                     <p className="font-medium">{partyNameOf(item)}</p>
@@ -94,15 +104,21 @@ export function ChequePromiseDueBell() {
                       {" · "}
                       {formatDate(item.dueDate)}
                       {" · "}
-                      {formatMoney(item.amount)}
+                      {formatMoney(
+                        Math.max(0, item.amount - (item.receivedAmount || 0)),
+                      )}
                     </p>
                   </Link>
                 );
               })}
-              <p className="px-3 py-2 text-xs text-muted-foreground">{t("dash.chequeDueHint")}</p>
+              <p className="px-3 py-2 text-xs text-muted-foreground">
+                {t("dash.chequeDueHint")}
+              </p>
             </div>
           ) : (
-            <p className="px-3 py-3 text-sm text-muted-foreground">{t("dash.chequeDueHint")}</p>
+            <p className="px-3 py-3 text-sm text-muted-foreground">
+              {t("dash.chequeDueHint")}
+            </p>
           )}
         </DropdownMenuGroup>
       </DropdownMenuContent>

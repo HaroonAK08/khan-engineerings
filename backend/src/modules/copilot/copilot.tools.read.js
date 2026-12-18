@@ -769,7 +769,7 @@ const readTools = [
       return {
         count: rows.length,
         totalKg: kg(rows.reduce((s, r) => s + (r.quantityKg || 0), 0)),
-        totalSpend: money(rows.reduce((s, r) => s + (r.totalAmount || 0) + (r.freightAmount || 0), 0)),
+        totalSpend: money(rows.reduce((s, r) => s + (r.totalAmount || 0) + (r.freightAmount || 0) - (r.discountAmount || 0), 0)),
         purchases: rows.slice(0, take).map((r) => ({
           invoiceNo: r.invoiceNo || null,
           date: r.purchaseDate,
@@ -777,7 +777,7 @@ const readTools = [
           material: r.materialType,
           kg: kg(r.quantityKg),
           ratePerKg: money(r.ratePerKg),
-          payable: money((r.totalAmount || 0) + (r.freightAmount || 0)),
+          payable: money((r.totalAmount || 0) + (r.freightAmount || 0) - (r.discountAmount || 0)),
           balance: money(r.balance),
         })),
       };
