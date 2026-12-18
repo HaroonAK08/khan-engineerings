@@ -50,6 +50,8 @@ export default function SupplierDetailPage() {
     totalPurchases: 0,
     totalPaid: 0,
     totalDue: 0,
+    totalDiscount: 0,
+    discountedPurchases: 0,
   });
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,16 +61,25 @@ export default function SupplierDetailPage() {
       prefixPendingParty(
         computePeriodPending(entries, dateFrom, dateTo),
         supplier?.name || "",
-        `/dashboard/suppliers/${id}`
+        `/dashboard/suppliers/${id}`,
       ),
-    [entries, dateFrom, dateTo, supplier?.name, id]
+    [entries, dateFrom, dateTo, supplier?.name, id],
   );
 
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
-  const [purchaseMaterial, setPurchaseMaterial] = useState<"scrap" | "daig">("scrap");
+  const [purchaseMaterial, setPurchaseMaterial] = useState<"scrap" | "daig">(
+    "scrap",
+  );
   const [purchaseQty, setPurchaseQty] = useState("");
   const [purchaseRate, setPurchaseRate] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(todayInput());
+  const [purchaseDiscount, setPurchaseDiscount] = useState("");
+  const [purchaseDiscountBasis, setPurchaseDiscountBasis] = useState<
+    "total" | "per_kg"
+  >("total");
+  const [purchaseDiscountType, setPurchaseDiscountType] = useState<
+    "cash" | "advance"
+  >("cash");
   const [purchaseNotes, setPurchaseNotes] = useState("");
   const [savingPurchase, setSavingPurchase] = useState(false);
 
@@ -89,7 +100,10 @@ export default function SupplierDetailPage() {
     async (opts?: { silent?: boolean }) => {
       if (!opts?.silent) setLoading(true);
       try {
-        const [detail, ledger] = await Promise.all([getSupplier(id), getLedger(id)]);
+        const [detail, ledger] = await Promise.all([
+          getSupplier(id),
+          getLedger(id),
+        ]);
         setSupplier(detail.supplier);
         setEntries(ledger.entries);
         setBalance(detail.balance ?? ledger.balance);
@@ -100,6 +114,8 @@ export default function SupplierDetailPage() {
           totalDue:
             detail.stats?.totalDue ??
             (detail.previousPending || 0) + (detail.stats?.totalPurchases || 0),
+          totalDiscount: detail.stats?.totalDiscount || 0,
+          discountedPurchases: detail.stats?.discountedPurchases || 0,
         });
       } catch (err) {
         toast.error(apiError(err, t("supplierDetail.loadFailed")));
@@ -107,7 +123,7 @@ export default function SupplierDetailPage() {
         if (!opts?.silent) setLoading(false);
       }
     },
-    [id, t]
+    [id, t],
   );
 
   useEffect(() => {
@@ -117,9 +133,25 @@ export default function SupplierDetailPage() {
   const purchaseTotal = (() => {
     const qty = Math.round(Number(purchaseQty));
     const rate = Number(purchaseRate);
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+    if (
+      !Number.isFinite(qty) ||
+      qty <= 0 ||
+      !Number.isFinite(rate) ||
+      rate <= 0
+    )
+      return 0;
     return roundMoney(qty * rate);
   })();
+  const purchaseDiscountValue =
+    purchaseDiscountBasis === "per_kg"
+      ? roundMoney(
+          (Number(purchaseDiscount) || 0) *
+            Math.round(Number(purchaseQty) || 0),
+        )
+      : roundMoney(Number(purchaseDiscount) || 0);
+  const purchaseNetTotal = roundMoney(
+    Math.max(0, purchaseTotal - purchaseDiscountValue),
+  );
 
   async function onAddPurchase() {
     const qty = Math.round(Number(purchaseQty));
@@ -145,18 +177,32 @@ export default function SupplierDetailPage() {
         quantityKg: qty,
         ratePerKg: rate,
         totalAmount: total,
+        discountAmount: purchaseDiscountValue,
+        discountBasis: purchaseDiscountBasis,
+        discountPerKg:
+          purchaseDiscountBasis === "per_kg"
+            ? Number(purchaseDiscount) || 0
+            : 0,
+        discountType:
+          purchaseDiscountValue > 0 ? purchaseDiscountType : undefined,
+        discountNotes:
+          purchaseDiscountValue > 0
+            ? `${purchaseDiscountType} payment discount`
+            : undefined,
         purchaseDate,
         notes: purchaseNotes.trim() || undefined,
         freightAmount: 0,
         amountPaid: 0,
       };
-      const { result: purchase, cancelled } = await withSameDayConfirm((confirmDuplicate) =>
-        createPurchase({ ...body, confirmDuplicate })
+      const { result: purchase, cancelled } = await withSameDayConfirm(
+        (confirmDuplicate) => createPurchase({ ...body, confirmDuplicate }),
       );
       if (cancelled || !purchase) return;
       toast.success(t("purchases.saved"));
       setPurchaseQty("");
       setPurchaseRate("");
+      setPurchaseDiscount("");
+      setPurchaseDiscountBasis("total");
       setPurchaseNotes("");
       setPurchaseDate(todayInput());
       setShowPurchaseForm(false);
@@ -224,7 +270,7 @@ export default function SupplierDetailPage() {
           notes: payNotes.trim() || undefined,
         };
         const { cancelled } = await withSameDayConfirm((confirmDuplicate) =>
-          recordPayment(id, { ...body, confirmDuplicate })
+          recordPayment(id, { ...body, confirmDuplicate }),
         );
         if (cancelled) return;
         toast.success(t("supplierDetail.paymentRecorded"));
@@ -241,8 +287,8 @@ export default function SupplierDetailPage() {
           err,
           payKind === "previous_pending"
             ? t("supplierDetail.previousPendingFailed")
-            : t("supplierDetail.paymentFailed")
-        )
+            : t("supplierDetail.paymentFailed"),
+        ),
       );
     } finally {
       setSavingPay(false);
@@ -281,7 +327,9 @@ export default function SupplierDetailPage() {
   if (!supplier) {
     return (
       <div className="flex flex-col items-center gap-3 py-20">
-        <p className="text-sm text-muted-foreground">{t("supplierDetail.notFound")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t("supplierDetail.notFound")}
+        </p>
         <Link
           href="/dashboard/suppliers"
           className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-muted"
@@ -314,23 +362,43 @@ export default function SupplierDetailPage() {
           {displayName}
         </h1>
         {supplier.phone ? (
-          <p className="font-data mt-1 text-sm text-muted-foreground">{supplier.phone}</p>
+          <p className="font-data mt-1 text-sm text-muted-foreground">
+            {supplier.phone}
+          </p>
         ) : null}
         {publicNotes ? (
           <p className="mt-1 text-sm text-muted-foreground">{publicNotes}</p>
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: t("supplierDetail.totalDue"), value: formatMoney(stats.totalDue) },
-          { label: t("supplierDetail.paid"), value: formatMoney(stats.totalPaid) },
+          {
+            label: t("supplierDetail.totalDue"),
+            value: formatMoney(stats.totalDue),
+            hint: "",
+          },
+          {
+            label: t("supplierDetail.paid"),
+            value: formatMoney(stats.totalPaid),
+            hint: "",
+          },
           {
             label:
               balance < 0
                 ? t("supplierDetail.advance")
                 : t("supplierDetail.paymentLeft"),
             value: formatMoney(Math.abs(balance)),
+            hint: "",
+          },
+          {
+            label: "Discount received",
+            value: formatMoney(stats.totalDiscount),
+            hint:
+              stats.discountedPurchases > 0
+                ? `Across ${stats.discountedPurchases} purchase${stats.discountedPurchases === 1 ? "" : "s"}`
+                : "No discounts yet",
+            discount: true,
           },
         ].map((s) => (
           <Card key={s.label} className="py-0">
@@ -338,7 +406,18 @@ export default function SupplierDetailPage() {
               <p className="font-data text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
                 {s.label}
               </p>
-              <p className="font-data mt-1 text-xl">{s.value}</p>
+              <p
+                className={`font-data mt-1 text-xl ${
+                  "discount" in s && s.discount && stats.totalDiscount > 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : ""
+                }`}
+              >
+                {s.value}
+              </p>
+              {s.hint ? (
+                <p className="mt-0.5 text-xs text-muted-foreground">{s.hint}</p>
+              ) : null}
             </CardContent>
           </Card>
         ))}
@@ -404,7 +483,9 @@ export default function SupplierDetailPage() {
               disabled={savingPending}
               onClick={() => void onAddPreviousPending()}
             >
-              {savingPending ? <Loader2 className="size-4 animate-spin" /> : null}
+              {savingPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
               {t("common.save")}
             </Button>
           </CardContent>
@@ -455,7 +536,10 @@ export default function SupplierDetailPage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label>{t("common.notes")}</Label>
-                <Input value={payNotes} onChange={(e) => setPayNotes(e.target.value)} />
+                <Input
+                  value={payNotes}
+                  onChange={(e) => setPayNotes(e.target.value)}
+                />
               </div>
             </div>
             <Button
@@ -491,7 +575,9 @@ export default function SupplierDetailPage() {
               setShowPay(false);
             }}
           >
-            {showPurchaseForm ? t("common.cancel") : t("supplierDetail.addInventory")}
+            {showPurchaseForm
+              ? t("common.cancel")
+              : t("supplierDetail.addInventory")}
           </Button>
         </CardHeader>
         {showPurchaseForm ? (
@@ -533,6 +619,50 @@ export default function SupplierDetailPage() {
                 />
               </div>
               <div className="flex flex-col gap-1.5">
+                <Label>
+                  Discount{" "}
+                  {purchaseDiscountBasis === "per_kg" ? "per kg" : "amount"}
+                </Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={purchaseDiscount}
+                  onChange={(e) => setPurchaseDiscount(e.target.value)}
+                  placeholder="0"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>Discount basis</Label>
+                <select
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  value={purchaseDiscountBasis}
+                  onChange={(e) =>
+                    setPurchaseDiscountBasis(
+                      e.target.value as "total" | "per_kg",
+                    )
+                  }
+                >
+                  <option value="total">Discount on total</option>
+                  <option value="per_kg">Discount per kg</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>Discount type</Label>
+                <select
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  value={purchaseDiscountType}
+                  onChange={(e) =>
+                    setPurchaseDiscountType(
+                      e.target.value as "cash" | "advance",
+                    )
+                  }
+                >
+                  <option value="cash">Cash payment</option>
+                  <option value="advance">Advance payment</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
                 <Label>{t("common.date")}</Label>
                 <Input
                   type="date"
@@ -540,12 +670,16 @@ export default function SupplierDetailPage() {
                   onChange={(e) => setPurchaseDate(e.target.value)}
                 />
               </div>
-            </div>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <Label>{t("purchases.totalAmount")}</Label>
                 <div className="font-data flex h-9 items-center rounded-md border bg-muted/30 px-3 text-sm font-semibold">
                   {purchaseTotal > 0 ? formatMoney(purchaseTotal) : "—"}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>Net payable after discount</Label>
+                <div className="font-data flex h-9 items-center rounded-md border bg-muted/30 px-3 text-sm font-semibold">
+                  {purchaseTotal > 0 ? formatMoney(purchaseNetTotal) : "—"}
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">
@@ -562,7 +696,9 @@ export default function SupplierDetailPage() {
               disabled={savingPurchase}
               onClick={() => void onAddPurchase()}
             >
-              {savingPurchase ? <Loader2 className="size-4 animate-spin" /> : null}
+              {savingPurchase ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
               {t("common.save")}
             </Button>
           </CardContent>
@@ -588,7 +724,9 @@ export default function SupplierDetailPage() {
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                onInput={(e) => setDateFrom((e.target as HTMLInputElement).value)}
+                onInput={(e) =>
+                  setDateFrom((e.target as HTMLInputElement).value)
+                }
               />
             </div>
             <div className="grid gap-1.5">

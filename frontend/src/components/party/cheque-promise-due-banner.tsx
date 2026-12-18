@@ -4,18 +4,24 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDate, formatMoney } from "@/lib/materials-api";
-import { listDueCustomerInstruments, type CustomerInstrument } from "@/lib/sales-api";
+import {
+  listDueCustomerInstruments,
+  type CustomerInstrument,
+} from "@/lib/sales-api";
 import { useI18n } from "@/hooks/use-i18n";
 
 const DISMISS_KEY = "ke-cheque-due-banner-dismissed";
 
 function partyIdOf(instrument: CustomerInstrument) {
   if (!instrument.customer) return "";
-  return typeof instrument.customer === "string" ? instrument.customer : instrument.customer._id;
+  return typeof instrument.customer === "string"
+    ? instrument.customer
+    : instrument.customer._id;
 }
 
 function partyNameOf(instrument: CustomerInstrument) {
-  if (!instrument.customer || typeof instrument.customer === "string") return "—";
+  if (!instrument.customer || typeof instrument.customer === "string")
+    return "—";
   return instrument.customer.name || "—";
 }
 
@@ -80,7 +86,9 @@ export function ChequePromiseDueBanner() {
 
   if (dismissed || items.length === 0) return null;
 
-  const total = items.reduce((s, i) => s + (i.amount || 0), 0);
+  const remaining = (i: CustomerInstrument) =>
+    Math.max(0, (i.amount || 0) - (i.receivedAmount || 0));
+  const total = items.reduce((s, i) => s + remaining(i), 0);
 
   return (
     <div
@@ -122,11 +130,13 @@ export function ChequePromiseDueBanner() {
                 <span>{partyNameOf(item)}</span>
               )}
               {" · "}
-              {item.kind === "cheque" ? t("customerDetail.kindCheque") : t("customerDetail.kindPromise")}
+              {item.kind === "cheque"
+                ? t("customerDetail.kindCheque")
+                : t("customerDetail.kindPromise")}
               {" · "}
               {formatDate(item.dueDate)}
               {" · "}
-              {formatMoney(item.amount)}
+              {formatMoney(remaining(item))}
             </li>
           );
         })}

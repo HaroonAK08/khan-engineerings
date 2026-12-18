@@ -201,7 +201,7 @@ async function getOverview(query = {}) {
     sumField(Builty, dateMatch("builtyDate", from, to), "totalAmount"),
     sumField(
       LedgerEntry,
-      { ...dateMatch("entryDate", from, to), type: "payment" },
+      { ...dateMatch("entryDate", from, to), type: "payment", method: { $ne: "cheque" } },
       "amount"
     ),
     sumField(Purchase, dateMatch("purchaseDate", from, to), "totalAmount"),
@@ -944,7 +944,7 @@ async function computeAvgMaterialRates(from, to) {
         $group: {
           _id: "$materialType",
           spend: {
-            $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] },
+            $sum: { $subtract: [{ $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] }, { $ifNull: ["$discountAmount", 0] }] },
           },
           kg: { $sum: "$quantityKg" },
         },
@@ -1552,7 +1552,7 @@ async function computeProductionMarginForPeriod(query = {}) {
         _id: "$materialType",
         kg: { $sum: "$quantityKg" },
         amount: {
-          $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] },
+          $sum: { $subtract: [{ $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] }, { $ifNull: ["$discountAmount", 0] }] },
         },
         count: { $sum: 1 },
       },

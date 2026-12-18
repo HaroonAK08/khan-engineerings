@@ -3,6 +3,7 @@
 import { queryKeys, useResource, policyForRange } from "@/lib/query";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -22,7 +23,13 @@ import {
 import { downloadReportExport } from "@/lib/reports-api";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -37,6 +44,7 @@ import { usePersistedDateRange } from "@/hooks/use-persisted-date-range";
 
 export default function PurchaseReportsPage() {
   const { t } = useI18n();
+  const router = useRouter();
   const { dateFrom, dateTo, hydrated } = usePersistedDateRange();
   const [supplierId, setSupplierId] = useState("");
   const [view, setView] = useState<ReportViewMode>("party");
@@ -46,7 +54,11 @@ export default function PurchaseReportsPage() {
   const query = useResource(
     queryKeys.reports.one("purchases", params),
     (signal) => getPurchaseReport(params, signal),
-    { enabled: hydrated, policy: policyForRange(dateTo), errorMessage: t("purchReports.loadFailed") }
+    {
+      enabled: hydrated,
+      policy: policyForRange(dateTo),
+      errorMessage: t("purchReports.loadFailed"),
+    },
   );
   const report = query.data ?? null;
   const loading = query.loading;
@@ -90,7 +102,9 @@ export default function PurchaseReportsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-nameplate text-xl">{t("rep.purchaseTitle")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("purchReports.subtitle")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("purchReports.subtitle")}
+          </p>
         </div>
         <ExportButtons exporting={exporting} onExport={onExport} />
       </div>
@@ -106,7 +120,12 @@ export default function PurchaseReportsPage() {
 
       {drilledSupplier ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={backToSuppliers}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={backToSuppliers}
+          >
             {t("purchReports.backToSuppliers")}
           </Button>
           <p className="text-sm text-muted-foreground">
@@ -129,19 +148,60 @@ export default function PurchaseReportsPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
             {[
-              { label: t("purchases.count"), value: String(report.totals.purchaseCount) },
-              { label: t("purchReports.kg"), value: formatKg(report.totals.totalKg) },
-              { label: t("purchReports.spend"), value: formatMoney(report.totals.totalSpend) },
-              { label: t("purchReports.avgRate"), value: formatMoney(report.totals.avgRate) },
+              {
+                label: t("purchases.count"),
+                value: String(report.totals.purchaseCount),
+              },
+              {
+                label: t("purchReports.kg"),
+                value: formatKg(report.totals.totalKg),
+              },
+              {
+                label: "Discount received",
+                value: formatMoney(report.totals.totalDiscount || 0),
+              },
+              {
+                label: t("purchReports.spend"),
+                value: formatMoney(report.totals.totalSpend),
+              },
+              {
+                label: t("purchReports.avgRate"),
+                value: formatMoney(report.totals.avgRate),
+              },
             ].map((s) => (
-              <Card key={s.label} className="py-0">
+              <Card
+                key={s.label}
+                className={`py-0 ${s.label === "Discount received" ? "cursor-pointer transition-colors hover:border-emerald-500 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20" : ""}`}
+                onClick={
+                  s.label === "Discount received"
+                    ? () => router.push("/dashboard/reports/purchase-discounts")
+                    : undefined
+                }
+                role={s.label === "Discount received" ? "button" : undefined}
+                tabIndex={s.label === "Discount received" ? 0 : undefined}
+                onKeyDown={
+                  s.label === "Discount received"
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          router.push("/dashboard/reports/purchase-discounts");
+                        }
+                      }
+                    : undefined
+                }
+              >
                 <CardContent className="p-4">
                   <p className="font-data text-[10px] tracking-wider text-muted-foreground uppercase">
                     {s.label}
                   </p>
                   <p className="font-data mt-1 text-xl">{s.value}</p>
+                  {s.label === "Discount received" ? (
+                    <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
+                      Click to view details
+                    </p>
+                  ) : null}
                 </CardContent>
               </Card>
             ))}
@@ -150,24 +210,40 @@ export default function PurchaseReportsPage() {
           {view === "party" && !drilledSupplier ? (
             <Card>
               <CardHeader>
-                <CardTitle className="text-nameplate text-sm">{t("purchReports.bySupplier")}</CardTitle>
-                <CardDescription>{t("purchReports.clickSupplier")}</CardDescription>
+                <CardTitle className="text-nameplate text-sm">
+                  {t("purchReports.bySupplier")}
+                </CardTitle>
+                <CardDescription>
+                  {t("purchReports.clickSupplier")}
+                </CardDescription>
               </CardHeader>
               <CardContent className="px-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("common.supplier")}</TableHead>
-                      <TableHead className="text-right">{t("purchReports.count")}</TableHead>
-                      <TableHead className="text-right">{t("purchReports.kg")}</TableHead>
-                      <TableHead className="text-right">{t("purchReports.spend")}</TableHead>
-                      <TableHead className="text-right">{t("purchReports.avgRate")}</TableHead>
+                      <TableHead className="text-right">
+                        {t("purchReports.count")}
+                      </TableHead>
+                      <TableHead className="text-right">
+                        {t("purchReports.kg")}
+                      </TableHead>
+                      <TableHead className="text-right">
+                        {t("purchReports.spend")}
+                      </TableHead>
+                      <TableHead className="text-right">Discount</TableHead>
+                      <TableHead className="text-right">
+                        {t("purchReports.avgRate")}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {byParty.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={5} className="text-muted-foreground">
+                        <TableCell
+                          colSpan={5}
+                          className="text-muted-foreground"
+                        >
                           {t("purchReports.none")}
                         </TableCell>
                       </TableRow>
@@ -197,6 +273,9 @@ export default function PurchaseReportsPage() {
                           <TableCell className="font-data text-right text-xs">
                             {formatMoney(s.totalSpend)}
                           </TableCell>
+                          <TableCell className="font-data text-right text-xs text-emerald-700 dark:text-emerald-400">
+                            {formatMoney(s.totalDiscount || 0)}
+                          </TableCell>
                           <TableCell className="font-data text-right text-xs">
                             {formatMoney(s.avgRate)}
                           </TableCell>
@@ -207,7 +286,9 @@ export default function PurchaseReportsPage() {
                   {byParty.length > 0 ? (
                     <TableFooter>
                       <TableRow>
-                        <TableCell className="font-medium">{t("recvReports.grandTotal")}</TableCell>
+                        <TableCell className="font-medium">
+                          {t("recvReports.grandTotal")}
+                        </TableCell>
                         <TableCell className="font-data text-right text-xs">
                           {report.totals.purchaseCount}
                         </TableCell>
@@ -216,6 +297,9 @@ export default function PurchaseReportsPage() {
                         </TableCell>
                         <TableCell className="font-data text-right text-xs">
                           {formatMoney(report.totals.totalSpend)}
+                        </TableCell>
+                        <TableCell className="font-data text-right text-xs text-emerald-700 dark:text-emerald-400">
+                          {formatMoney(report.totals.totalDiscount || 0)}
                         </TableCell>
                         <TableCell className="font-data text-right text-xs">
                           {formatMoney(report.totals.avgRate)}
@@ -253,16 +337,23 @@ export default function PurchaseReportsPage() {
                         <TableHead>{t("common.supplier")}</TableHead>
                       ) : null}
                       <TableHead>{t("prod.chargeMaterial")}</TableHead>
-                      <TableHead className="text-right">{t("purchReports.kg")}</TableHead>
-                      <TableHead className="text-right">{t("purchReports.avgRate")}</TableHead>
-                      <TableHead className="text-right">{t("purchReports.spend")}</TableHead>
+                      <TableHead className="text-right">
+                        {t("purchReports.kg")}
+                      </TableHead>
+                      <TableHead className="text-right">
+                        {t("purchReports.avgRate")}
+                      </TableHead>
+                      <TableHead className="text-right">Discount</TableHead>
+                      <TableHead className="text-right">
+                        {t("purchReports.spend")}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {records.length === 0 ? (
                       <TableRow>
                         <TableCell
-                          colSpan={drilledSupplier ? 5 : 6}
+                          colSpan={drilledSupplier ? 6 : 7}
                           className="text-muted-foreground"
                         >
                           {t("purchReports.none")}
@@ -275,7 +366,9 @@ export default function PurchaseReportsPage() {
                             {formatDate(r.date)}
                           </TableCell>
                           {!drilledSupplier ? (
-                            <TableCell className="text-sm">{r.supplierName}</TableCell>
+                            <TableCell className="text-sm">
+                              {r.supplierName}
+                            </TableCell>
                           ) : null}
                           <TableCell className="capitalize text-muted-foreground">
                             {r.materialType || "scrap"}
@@ -285,6 +378,9 @@ export default function PurchaseReportsPage() {
                           </TableCell>
                           <TableCell className="font-data text-right text-xs">
                             {formatMoney(r.ratePerKg)}
+                          </TableCell>
+                          <TableCell className="font-data text-right text-xs">
+                            {formatMoney(r.discountAmount || 0)}
                           </TableCell>
                           <TableCell className="font-data text-right text-xs">
                             {formatMoney(r.spend)}
@@ -297,7 +393,7 @@ export default function PurchaseReportsPage() {
                     <TableFooter>
                       <TableRow>
                         <TableCell
-                          colSpan={drilledSupplier ? 3 : 4}
+                          colSpan={drilledSupplier ? 2 : 3}
                           className="font-medium"
                         >
                           {t("recvReports.grandTotal")}
@@ -307,6 +403,9 @@ export default function PurchaseReportsPage() {
                         </TableCell>
                         <TableCell className="font-data text-right text-xs">
                           {formatMoney(report.totals.avgRate)}
+                        </TableCell>
+                        <TableCell className="font-data text-right text-xs">
+                          {formatMoney(report.totals.totalDiscount || 0)}
                         </TableCell>
                         <TableCell className="font-data text-right text-sm font-medium">
                           {formatMoney(report.totals.totalSpend)}

@@ -4,13 +4,20 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, Loader2, Pencil, Printer, Trash2 } from "lucide-react";
-import { apiError, formatDate, formatMoney, withSameDayConfirm } from "@/lib/materials-api";
+import {
+  apiError,
+  formatDate,
+  formatMoney,
+  listSuppliers,
+  withSameDayConfirm,
+} from "@/lib/materials-api";
 import { confirmAction } from "@/lib/confirm-action";
 import {
   deleteBuilty,
   deleteCustomerInstrument,
   deleteCustomerLedgerEntry,
   receiveCustomerInstrument,
+  transferCustomerInstrument,
   recordCustomerPayment,
   updateCustomerInstrument,
   updateCustomerLedgerEntry,
@@ -174,10 +181,24 @@ export function PartyHistoryCalendar({
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [receiving, setReceiving] = useState<CustomerInstrument | null>(null);
   const [receiveDate, setReceiveDate] = useState(todayInput());
+  const [receiveAmount, setReceiveAmount] = useState("");
   const [receiveMethod, setReceiveMethod] = useState("cash");
   const [receiveBusy, setReceiveBusy] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferring, setTransferring] = useState<CustomerInstrument | null>(
+    null,
+  );
+  const [transferSupplier, setTransferSupplier] = useState("");
+  const [transferDate, setTransferDate] = useState(todayInput());
+  const [transferNotes, setTransferNotes] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [suppliers, setSuppliers] = useState<
+    Array<{ _id: string; name: string }>
+  >([]);
   const [editInstOpen, setEditInstOpen] = useState(false);
-  const [editingInst, setEditingInst] = useState<CustomerInstrument | null>(null);
+  const [editingInst, setEditingInst] = useState<CustomerInstrument | null>(
+    null,
+  );
   const [instAmount, setInstAmount] = useState("");
   const [instRecorded, setInstRecorded] = useState("");
   const [instDue, setInstDue] = useState("");
@@ -203,7 +224,7 @@ export function PartyHistoryCalendar({
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
         },
-        { print: true }
+        { print: true },
       );
       toast.success(t("statements.downloadStarted"));
     } catch (err) {
@@ -218,7 +239,9 @@ export function PartyHistoryCalendar({
   const filteredRows = useMemo(() => {
     let list = allRows;
     if (dateFrom) {
-      list = list.filter((r) => dayKey(new Date(r.entry.entryDate)) >= dateFrom);
+      list = list.filter(
+        (r) => dayKey(new Date(r.entry.entryDate)) >= dateFrom,
+      );
     }
     if (dateTo) {
       list = list.filter((r) => dayKey(new Date(r.entry.entryDate)) <= dateTo);
@@ -228,7 +251,7 @@ export function PartyHistoryCalendar({
       .sort(
         (a, b) =>
           entryTime(a.entry) - entryTime(b.entry) ||
-          a.entry._id.localeCompare(b.entry._id)
+          a.entry._id.localeCompare(b.entry._id),
       );
   }, [allRows, dateFrom, dateTo]);
 
@@ -236,14 +259,18 @@ export function PartyHistoryCalendar({
   const openingBalance = useMemo(() => {
     if (!dateFrom) return 0;
     const prior = allRows.filter(
-      (r) => dayKey(new Date(r.entry.entryDate)) < dateFrom
+      (r) => dayKey(new Date(r.entry.entryDate)) < dateFrom,
     );
     return prior.length ? prior[prior.length - 1].baqaya : 0;
   }, [allRows, dateFrom]);
 
   const totals = useMemo(() => {
-    const totalDebit = roundMoney(filteredRows.reduce((s, r) => s + r.debit, 0));
-    const totalCredit = roundMoney(filteredRows.reduce((s, r) => s + r.credit, 0));
+    const totalDebit = roundMoney(
+      filteredRows.reduce((s, r) => s + r.debit, 0),
+    );
+    const totalCredit = roundMoney(
+      filteredRows.reduce((s, r) => s + r.credit, 0),
+    );
     let closing: number;
     if (dateFrom) {
       closing = openingBalance;
@@ -268,18 +295,21 @@ export function PartyHistoryCalendar({
   }, [filteredRows, dateFrom, openingBalance]);
 
   const pendingInstruments = useMemo(
-    () => instruments.filter((i) => i.status === "pending"),
-    [instruments]
+    () => instruments.filter((i) => i.status !== "received"),
+    [instruments],
   );
   const instrumentSummary = useMemo(
     () => summarizeInstruments(instruments),
-    [instruments]
+    [instruments],
   );
   const receivedByPayment = useMemo(() => {
     const map = new Map<string, CustomerInstrument>();
     for (const i of instruments) {
-      if (i.status !== "received" || !i.payment) continue;
-      map.set(String(i.payment), i);
+      if (i.status !== "received" && !(i.receivedAmount || 0)) continue;
+      for (const paymentId of i.receivedPayments || []) {
+        map.set(String(paymentId), i);
+      }
+      if (i.payment) map.set(String(i.payment), i);
     }
     return map;
   }, [instruments]);
@@ -297,7 +327,7 @@ export function PartyHistoryCalendar({
       instrument,
     }));
     return [...ledgerItems, ...instItems].sort(
-      (a, b) => a.sort - b.sort || a.key.localeCompare(b.key)
+      (a, b) => a.sort - b.sort || a.key.localeCompare(b.key),
     );
   }, [displayRows, pendingInstruments]);
 
@@ -340,13 +370,13 @@ export function PartyHistoryCalendar({
         notes: discountNotes.trim() || undefined,
       };
       const { cancelled } = await withSameDayConfirm((confirmDuplicate) =>
-        recordCustomerPayment(customerId, { ...body, confirmDuplicate })
+        recordCustomerPayment(customerId, { ...body, confirmDuplicate }),
       );
       if (cancelled) return;
       toast.success(
         discount > 0
           ? t("customerDetail.paymentWithDiscountRecorded")
-          : t("customerDetail.paymentRecorded")
+          : t("customerDetail.paymentRecorded"),
       );
       setDiscountOpen(false);
       await onChanged();
@@ -366,7 +396,9 @@ export function PartyHistoryCalendar({
     if (e.type === "adjustment") {
       if (isCreditAdjustment(e)) {
         const no = claimCreditNo(e.notes);
-        return no ? `${t("claims.partyCredit")} · ${no}` : t("claims.partyCredit");
+        return no
+          ? `${t("claims.partyCredit")} · ${no}`
+          : t("claims.partyCredit");
       }
       return e.notes && !isInternalNote(e.notes)
         ? e.notes
@@ -388,7 +420,7 @@ export function PartyHistoryCalendar({
     setEditing(e);
     setFormDate(dayKey(new Date(e.entryDate)));
     setFormAmount(
-      String(e.type === "adjustment" ? (e.signedAmount ?? e.amount) : e.amount)
+      String(e.type === "adjustment" ? (e.signedAmount ?? e.amount) : e.amount),
     );
     setFormNote(e.notes && !isInternalNote(e.notes) ? e.notes : "");
     setDialogOpen(true);
@@ -413,7 +445,9 @@ export function PartyHistoryCalendar({
         entryDate: formDate,
         notes:
           formNote.trim() ||
-          (editing.type === "adjustment" ? "Previous pending" : "Party payment"),
+          (editing.type === "adjustment"
+            ? "Previous pending"
+            : "Party payment"),
       });
       toast.success(t("customerDetail.entryUpdated"));
       setDialogOpen(false);
@@ -452,7 +486,12 @@ export function PartyHistoryCalendar({
         toast.error(t("customerDetail.builtyMissing"));
         return;
       }
-      if (!(await confirmAction({ title: t("customerDetail.confirmDeleteBuilty") }))) return;
+      if (
+        !(await confirmAction({
+          title: t("customerDetail.confirmDeleteBuilty"),
+        }))
+      )
+        return;
       try {
         await deleteBuilty(bid);
         toast.success(t("customerDetail.entryDeleted"));
@@ -480,6 +519,7 @@ export function PartyHistoryCalendar({
   function openReceive(instrument: CustomerInstrument) {
     setReceiving(instrument);
     setReceiveDate(todayInput());
+    setReceiveAmount("");
     setReceiveMethod(instrument.kind === "cheque" ? "cheque" : "cash");
     setReceiveOpen(true);
   }
@@ -534,10 +574,11 @@ export function PartyHistoryCalendar({
     try {
       const { cancelled } = await withSameDayConfirm((confirmDuplicate) =>
         receiveCustomerInstrument(customerId, receiving._id, {
+          amount: receiveAmount ? Number(receiveAmount) : undefined,
           receivedDate: receiveDate,
           method: receiveMethod,
           confirmDuplicate,
-        })
+        }),
       );
       if (cancelled) return;
       toast.success(t("customerDetail.receivedOk"));
@@ -550,8 +591,51 @@ export function PartyHistoryCalendar({
     }
   }
 
+  async function openTransfer(instrument: CustomerInstrument) {
+    setTransferring(instrument);
+    setTransferSupplier("");
+    setTransferDate(todayInput());
+    setTransferNotes("");
+    setTransferOpen(true);
+    try {
+      setSuppliers(await listSuppliers({ active: "true" }));
+    } catch (err) {
+      toast.error(apiError(err, "Could not load suppliers."));
+    }
+  }
+
+  async function transferNow() {
+    if (!transferring || !transferSupplier || !transferDate) {
+      toast.error("Select a supplier and transfer date.");
+      return;
+    }
+    setTransferBusy(true);
+    try {
+      await withSameDayConfirm((confirmDuplicate) =>
+        transferCustomerInstrument(customerId, transferring._id, {
+          supplierId: transferSupplier,
+          transferDate,
+          notes: transferNotes.trim() || undefined,
+          confirmDuplicate,
+        }),
+      );
+      toast.success("Cheque transferred to supplier.");
+      setTransferOpen(false);
+      await onChanged();
+    } catch (err) {
+      toast.error(apiError(err, "Could not transfer cheque."));
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
   async function deleteInstrument(instrument: CustomerInstrument) {
-    if (!(await confirmAction({ title: t("customerDetail.confirmDeleteChequePromise") }))) return;
+    if (
+      !(await confirmAction({
+        title: t("customerDetail.confirmDeleteChequePromise"),
+      }))
+    )
+      return;
     try {
       await deleteCustomerInstrument(customerId, instrument._id);
       toast.success(t("customerDetail.entryDeleted"));
@@ -568,7 +652,7 @@ export function PartyHistoryCalendar({
 
   function chequeCell(
     instrument: CustomerInstrument | null | undefined,
-    paymentMethod?: string
+    paymentMethod?: string,
   ) {
     if (!instrument && paymentMethod !== "cheque") {
       return <span className="text-muted-foreground">—</span>;
@@ -578,18 +662,42 @@ export function PartyHistoryCalendar({
         <p className="text-xs font-medium">{t("customerDetail.kindCheque")}</p>
       );
     }
-    const due = instrument.status === "pending" && instrumentIsDue(instrument.dueDate);
+    const due =
+      instrument.status === "pending" && instrumentIsDue(instrument.dueDate);
     return (
-      <div className={due ? "animate-cheque-due rounded-md px-1.5 py-0.5" : undefined}>
+      <div
+        className={
+          due ? "animate-cheque-due rounded-md px-1.5 py-0.5" : undefined
+        }
+      >
         <p className="text-xs font-medium">
           {instrument.kind === "cheque"
             ? t("customerDetail.kindCheque")
             : t("customerDetail.kindPromise")}
         </p>
         <p className="font-data text-xs">{formatDate(instrument.dueDate)}</p>
+        {(instrument.receivedAmount || 0) > 0 ? (
+          <p className="font-data text-[11px] text-emerald-700 dark:text-emerald-400">
+            {formatMoney(instrument.receivedAmount || 0)} received ·{" "}
+            {formatMoney(
+              Math.max(0, instrument.amount - (instrument.receivedAmount || 0)),
+            )}{" "}
+            left
+          </p>
+        ) : null}
         {instrument.status === "pending" ? (
           <p className="text-[11px] text-amber-700 dark:text-amber-400">
-            {due ? t("customerDetail.chequePromiseDue") : t("customerDetail.unfulfilled")}
+            {due
+              ? t("customerDetail.chequePromiseDue")
+              : t("customerDetail.unfulfilled")}
+          </p>
+        ) : instrument.status === "transferred" ? (
+          <p className="text-[11px] text-blue-700 dark:text-blue-400">
+            Transferred to{" "}
+            {instrument.transfer?.supplier &&
+            typeof instrument.transfer.supplier === "object"
+              ? instrument.transfer.supplier.name
+              : "supplier"}
           </p>
         ) : null}
       </div>
@@ -641,11 +749,7 @@ export function PartyHistoryCalendar({
                 )}
                 {t("common.print")}
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={openDiscountForm}
-              >
+              <Button type="button" size="sm" onClick={openDiscountForm}>
                 {t("customerDetail.applyDiscount")}
               </Button>
             </div>
@@ -695,7 +799,9 @@ export function PartyHistoryCalendar({
         </CardContent>
       </Card>
 
-      {displayRows.length === 0 && !showOpeningRow && pendingInstruments.length === 0 ? (
+      {displayRows.length === 0 &&
+      !showOpeningRow &&
+      pendingInstruments.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-14">
             <p className="text-sm text-muted-foreground">
@@ -713,26 +819,32 @@ export function PartyHistoryCalendar({
       ) : (
         <Card className="overflow-hidden py-0">
           <CardContent className="p-0">
-            <Table className="table-fixed" containerClassName="overflow-x-hidden">
+            <Table className="table-fixed" containerClassName="overflow-x-auto">
               <TableHeader>
                 <TableRow>
                   {/* Slightly wider than the other compact columns: the
                       low-vision font floor in globals.css makes the monospace
                       date wider than Tailwind's defaults assume, and at 7.5rem
                       it overflowed into the next column. */}
-                  <TableHead className="w-[10.5rem]">{t("common.date")}</TableHead>
-                  <TableHead className="w-[9.5rem]">{t("customerDetail.chequePromiseCol")}</TableHead>
+                  <TableHead className="w-[10.5rem]">
+                    {t("common.date")}
+                  </TableHead>
+                  <TableHead className="w-[9.5rem]">
+                    {t("customerDetail.chequePromiseCol")}
+                  </TableHead>
                   <TableHead>{t("exp.colDetail")}</TableHead>
-                  <TableHead className="w-[8rem] text-end">
+                  <TableHead className="w-[10rem] text-end">
                     {t("customerDetail.khataDebit")}
                   </TableHead>
-                  <TableHead className="w-[8rem] text-end">
+                  <TableHead className="w-[10rem] text-end">
                     {t("customerDetail.khataCredit")}
                   </TableHead>
-                  <TableHead className="w-[8rem] text-end">
+                  <TableHead className="w-[10rem] text-end">
                     {t("customerDetail.khataBaqaya")}
                   </TableHead>
-                  <TableHead className="w-[7.5rem] text-end">{t("exp.actions")}</TableHead>
+                  <TableHead className="w-[9rem] text-end">
+                    {t("exp.actions")}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -747,8 +859,12 @@ export function PartyHistoryCalendar({
                         {t("statements.opening")}
                       </span>
                     </TableCell>
-                    <TableCell className="text-end text-muted-foreground">—</TableCell>
-                    <TableCell className="text-end text-muted-foreground">—</TableCell>
+                    <TableCell className="text-end text-muted-foreground">
+                      —
+                    </TableCell>
+                    <TableCell className="text-end text-muted-foreground">
+                      —
+                    </TableCell>
                     <TableCell
                       className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(openingBalance) || ""}`}
                     >
@@ -764,12 +880,18 @@ export function PartyHistoryCalendar({
                     return (
                       <TableRow
                         key={instrument._id}
-                        className={due ? "animate-cheque-due" : "bg-sky-50 dark:bg-sky-950/30"}
+                        className={
+                          due
+                            ? "animate-cheque-due"
+                            : "bg-sky-50 dark:bg-sky-950/30"
+                        }
                       >
                         <TableCell className="font-data whitespace-nowrap">
                           {formatDate(instrument.recordedDate)}
                         </TableCell>
-                        <TableCell className="whitespace-normal">{chequeCell(instrument)}</TableCell>
+                        <TableCell className="whitespace-normal">
+                          {chequeCell(instrument)}
+                        </TableCell>
                         <TableCell className="whitespace-normal">
                           <span className="text-sm font-medium text-amber-800 dark:text-amber-300">
                             {instrument.kind === "cheque"
@@ -788,41 +910,66 @@ export function PartyHistoryCalendar({
                             </span>
                           )}
                         </TableCell>
-                        <TableCell className="text-end text-muted-foreground">—</TableCell>
-                        <TableCell className="text-end text-muted-foreground">—</TableCell>
-                        <TableCell className="text-end text-muted-foreground">—</TableCell>
+                        <TableCell className="text-end text-muted-foreground">
+                          —
+                        </TableCell>
+                        <TableCell className="text-end text-muted-foreground">
+                          —
+                        </TableCell>
+                        <TableCell className="text-end text-muted-foreground">
+                          —
+                        </TableCell>
                         <TableCell className="text-end">
                           <div className="inline-flex flex-wrap justify-end gap-1">
-                            <Button
-                              type="button"
-                              size="icon-sm"
-                              variant="outline"
-                              title={t("customerDetail.receiveNow")}
-                              aria-label={t("customerDetail.receiveNow")}
-                              onClick={() => openReceive(instrument)}
-                            >
-                              <Check className="size-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              size="icon-sm"
-                              variant="outline"
-                              title={t("common.edit")}
-                              aria-label={t("common.edit")}
-                              onClick={() => openEditInstrument(instrument)}
-                            >
-                              <Pencil className="size-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              size="icon-sm"
-                              variant="destructive"
-                              title={t("common.delete")}
-                              aria-label={t("common.delete")}
-                              onClick={() => void deleteInstrument(instrument)}
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
+                            {instrument.status === "pending" &&
+                            instrument.kind === "cheque" ? (
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="outline"
+                                title="Transfer to supplier"
+                                aria-label="Transfer to supplier"
+                                onClick={() => void openTransfer(instrument)}
+                              >
+                                →
+                              </Button>
+                            ) : null}
+                            {instrument.status === "pending" ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="icon-sm"
+                                  variant="outline"
+                                  title={t("customerDetail.receiveNow")}
+                                  aria-label={t("customerDetail.receiveNow")}
+                                  onClick={() => openReceive(instrument)}
+                                >
+                                  <Check className="size-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="icon-sm"
+                                  variant="outline"
+                                  title={t("common.edit")}
+                                  aria-label={t("common.edit")}
+                                  onClick={() => openEditInstrument(instrument)}
+                                >
+                                  <Pencil className="size-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="icon-sm"
+                                  variant="destructive"
+                                  title={t("common.delete")}
+                                  aria-label={t("common.delete")}
+                                  onClick={() =>
+                                    void deleteInstrument(instrument)
+                                  }
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </>
+                            ) : null}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -836,7 +983,9 @@ export function PartyHistoryCalendar({
                   const isInvoice = e.type === "invoice";
                   const isCleared = Math.abs(row.baqaya) <= 0.001;
                   const invoiceBuiltyId = isInvoice ? builtyIdOf(e) : "";
-                  const linkedInstrument = receivedByPayment.get(ledgerPaymentId(e));
+                  const linkedInstrument = receivedByPayment.get(
+                    ledgerPaymentId(e),
+                  );
                   const openBuilty = () => {
                     if (!invoiceBuiltyId) {
                       toast.error(t("customerDetail.builtyMissing"));
@@ -874,7 +1023,10 @@ export function PartyHistoryCalendar({
                         {formatDate(e.entryDate)}
                       </TableCell>
                       <TableCell className="whitespace-normal">
-                        {chequeCell(linkedInstrument, isPayment ? paymentMethodOf(e) : "")}
+                        {chequeCell(
+                          linkedInstrument,
+                          isPayment ? paymentMethodOf(e) : "",
+                        )}
                       </TableCell>
                       <TableCell className="whitespace-normal">
                         <span
@@ -905,28 +1057,28 @@ export function PartyHistoryCalendar({
                         onClick={(ev) => ev.stopPropagation()}
                       >
                         {isClaimCredit ? null : (
-                        <div className="inline-flex flex-wrap justify-end gap-1">
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="outline"
-                            title={t("common.edit")}
-                            aria-label={t("common.edit")}
-                            onClick={() => openEdit(e)}
-                          >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="destructive"
-                            title={t("common.delete")}
-                            aria-label={t("common.delete")}
-                            onClick={() => void deleteDirect(e)}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
+                          <div className="inline-flex flex-wrap justify-end gap-1">
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="outline"
+                              title={t("common.edit")}
+                              aria-label={t("common.edit")}
+                              onClick={() => openEdit(e)}
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="destructive"
+                              title={t("common.delete")}
+                              aria-label={t("common.delete")}
+                              onClick={() => void deleteDirect(e)}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
                         )}
                       </TableCell>
                     </TableRow>
@@ -957,6 +1109,69 @@ export function PartyHistoryCalendar({
         </Card>
       )}
 
+      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+        <DialogContent showCloseButton>
+          <DialogHeader>
+            <DialogTitle>Transfer cheque to supplier</DialogTitle>
+            <DialogDescription>
+              Transfer the full cheque amount (
+              {transferring ? formatMoney(transferring.amount) : "—"}) as a
+              supplier payment without counting it as cash.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Supplier</Label>
+              <select
+                className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm dark:bg-input/30"
+                value={transferSupplier}
+                onChange={(e) => setTransferSupplier(e.target.value)}
+              >
+                <option value="">Select supplier</option>
+                {suppliers.map((supplier) => (
+                  <option key={supplier._id} value={supplier._id}>
+                    {supplier.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Transfer date</Label>
+              <Input
+                type="date"
+                value={transferDate}
+                onChange={(e) => setTransferDate(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Notes</Label>
+              <Input
+                value={transferNotes}
+                onChange={(e) => setTransferNotes(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTransferOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={transferBusy}
+              onClick={() => void transferNow()}
+            >
+              {transferBusy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
+              Transfer cheque
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={dialogOpen}
         onOpenChange={(open) => {
@@ -1055,8 +1270,51 @@ export function PartyHistoryCalendar({
                 : t("customerDetail.receiveDesc")}
             </DialogDescription>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">{t("customerDetail.receiveDesc")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t("customerDetail.receiveDesc")}
+          </p>
           <div className="grid gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label>Amount received now</Label>
+              <Input
+                type="number"
+                min={0.01}
+                max={
+                  receiving
+                    ? Math.max(
+                        0,
+                        receiving.amount - (receiving.receivedAmount || 0),
+                      )
+                    : undefined
+                }
+                step="0.01"
+                value={receiveAmount}
+                onChange={(e) => setReceiveAmount(e.target.value)}
+                placeholder={
+                  receiving
+                    ? String(
+                        Math.max(
+                          0,
+                          receiving.amount - (receiving.receivedAmount || 0),
+                        ),
+                      )
+                    : "0"
+                }
+                className="h-11 font-data text-base"
+              />
+              <p className="text-xs text-muted-foreground">
+                Remaining:{" "}
+                {receiving
+                  ? formatMoney(
+                      Math.max(
+                        0,
+                        receiving.amount - (receiving.receivedAmount || 0),
+                      ),
+                    )
+                  : "—"}
+                . Leave blank for the full remaining amount.
+              </p>
+            </div>
             <div className="flex flex-col gap-1.5">
               <Label>{t("common.date")}</Label>
               <Input
@@ -1080,10 +1338,18 @@ export function PartyHistoryCalendar({
             </div>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setReceiveOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReceiveOpen(false)}
+            >
               {t("sal.cancel")}
             </Button>
-            <Button type="button" disabled={receiveBusy} onClick={() => void receiveNow()}>
+            <Button
+              type="button"
+              disabled={receiveBusy}
+              onClick={() => void receiveNow()}
+            >
               {receiveBusy ? <Loader2 className="size-4 animate-spin" /> : null}
               {t("customerDetail.receiveNow")}
             </Button>
@@ -1101,7 +1367,9 @@ export function PartyHistoryCalendar({
         <DialogContent showCloseButton>
           <DialogHeader>
             <DialogTitle>{t("customerDetail.editChequePromise")}</DialogTitle>
-            <DialogDescription>{t("customerDetail.chequePromiseDesc")}</DialogDescription>
+            <DialogDescription>
+              {t("customerDetail.chequePromiseDesc")}
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
             <div className="flex h-9 overflow-hidden rounded-lg border border-input">
@@ -1159,10 +1427,18 @@ export function PartyHistoryCalendar({
             </div>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setEditInstOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditInstOpen(false)}
+            >
               {t("sal.cancel")}
             </Button>
-            <Button type="button" disabled={instBusy} onClick={() => void saveInstrument()}>
+            <Button
+              type="button"
+              disabled={instBusy}
+              onClick={() => void saveInstrument()}
+            >
               {instBusy ? <Loader2 className="size-4 animate-spin" /> : null}
               {t("common.save")}
             </Button>
@@ -1174,7 +1450,9 @@ export function PartyHistoryCalendar({
         <DialogContent showCloseButton>
           <DialogHeader>
             <DialogTitle>{t("customerDetail.applyDiscount")}</DialogTitle>
-            <DialogDescription>{t("customerDetail.applyDiscountDesc")}</DialogDescription>
+            <DialogDescription>
+              {t("customerDetail.applyDiscountDesc")}
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
             <div className="flex flex-col gap-1.5">
@@ -1225,25 +1503,37 @@ export function PartyHistoryCalendar({
             <p className="text-sm text-muted-foreground">
               {t("customerDetail.settlePreview", {
                 due: formatMoney(Math.max(0, totals.closing)),
-                received: formatMoney(Math.max(0, Number(discountReceived) || 0)),
+                received: formatMoney(
+                  Math.max(0, Number(discountReceived) || 0),
+                ),
                 discount: formatMoney(Math.max(0, Number(discountAmount) || 0)),
                 left: formatMoney(
                   Math.max(
                     0,
                     Math.max(0, totals.closing) -
                       Math.max(0, Number(discountReceived) || 0) -
-                      Math.max(0, Number(discountAmount) || 0)
-                  )
+                      Math.max(0, Number(discountAmount) || 0),
+                  ),
                 ),
               })}
             </p>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDiscountOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDiscountOpen(false)}
+            >
               {t("sal.cancel")}
             </Button>
-            <Button type="button" disabled={discountBusy} onClick={() => void submitDiscount()}>
-              {discountBusy ? <Loader2 className="size-4 animate-spin" /> : null}
+            <Button
+              type="button"
+              disabled={discountBusy}
+              onClick={() => void submitDiscount()}
+            >
+              {discountBusy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
               {t("common.save")}
             </Button>
           </DialogFooter>

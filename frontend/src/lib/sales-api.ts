@@ -1,5 +1,9 @@
 import { api } from "@/lib/api";
-import { cachedGet, invalidateReference, referenceKey } from "@/lib/reference-cache";
+import {
+  cachedGet,
+  invalidateReference,
+  referenceKey,
+} from "@/lib/reference-cache";
 import type { BatchExpense } from "@/types/production";
 
 export type PartyGroupRef = {
@@ -143,12 +147,22 @@ export type CustomerInstrument = {
   customer: string | { _id: string; name: string };
   kind: "cheque" | "promise";
   amount: number;
+  receivedAmount?: number;
+  receivedPayments?: string[];
   recordedDate: string;
   dueDate: string;
   notes: string;
-  status: "pending" | "received";
+  chequeNo?: string;
+  bank?: string;
+  status: "pending" | "received" | "transferred" | "bounced" | "cancelled";
   receivedDate?: string | null;
   payment?: string | null;
+  transfer?: {
+    supplier?: string | { _id: string; name: string } | null;
+    ledgerEntry?: string | null;
+    transferDate?: string | null;
+    notes?: string;
+  } | null;
 };
 
 export type CustomerLedgerEntry = {
@@ -254,9 +268,15 @@ export type SalesReport = {
   }>;
 };
 
-export async function listCustomers(params?: { q?: string; active?: string; group?: string }) {
+export async function listCustomers(params?: {
+  q?: string;
+  active?: string;
+  group?: string;
+}) {
   return cachedGet(referenceKey("customers", params), async () => {
-    const { data } = await api.get<{ customers: Customer[] }>("/customers", { params });
+    const { data } = await api.get<{ customers: Customer[] }>("/customers", {
+      params,
+    });
     return data.customers;
   });
 }
@@ -267,7 +287,9 @@ export async function listPartyGroups(params?: {
   channel?: PartyGroupChannel;
 }) {
   return cachedGet(referenceKey("party-groups", params), async () => {
-    const { data } = await api.get<{ groups: PartyGroup[] }>("/party-groups", { params });
+    const { data } = await api.get<{ groups: PartyGroup[] }>("/party-groups", {
+      params,
+    });
     return data.groups;
   });
 }
@@ -310,11 +332,14 @@ export async function updatePartyGroup(
     channel?: PartyGroupChannel;
     partyIds?: string[];
     isActive?: boolean;
-  }
+  },
 ) {
   // Writes change this list — drop the shared reference cache.
   invalidateReference("party-groups");
-  const { data } = await api.patch<{ group: PartyGroup }>(`/party-groups/${id}`, body);
+  const { data } = await api.patch<{ group: PartyGroup }>(
+    `/party-groups/${id}`,
+    body,
+  );
   return data.group;
 }
 
@@ -326,7 +351,9 @@ export async function deletePartyGroup(id: string) {
 
 export function customerGroupId(customer: Customer | null | undefined) {
   if (!customer?.group) return "";
-  return typeof customer.group === "string" ? customer.group : customer.group._id;
+  return typeof customer.group === "string"
+    ? customer.group
+    : customer.group._id;
 }
 
 export function customerGroupName(customer: Customer | null | undefined) {
@@ -360,16 +387,19 @@ export type PartyProductPrice = {
   updatedAt?: string | null;
 };
 
-export async function getPartyProductPrice(customerId: string, productId: string) {
+export async function getPartyProductPrice(
+  customerId: string,
+  productId: string,
+) {
   const { data } = await api.get<{ price: PartyProductPrice | null }>(
-    `/customers/${customerId}/product-prices/${productId}`
+    `/customers/${customerId}/product-prices/${productId}`,
   );
   return data.price;
 }
 
 export async function listPartyProductPrices(customerId: string) {
   const { data } = await api.get<{ prices: PartyProductPrice[] }>(
-    `/customers/${customerId}/product-prices`
+    `/customers/${customerId}/product-prices`,
   );
   return data.prices;
 }
@@ -384,7 +414,10 @@ export async function createCustomer(body: Partial<Customer>) {
 export async function updateCustomer(id: string, body: Partial<Customer>) {
   // Writes change this list — drop the shared reference cache.
   invalidateReference("customers");
-  const { data } = await api.patch<{ customer: Customer }>(`/customers/${id}`, body);
+  const { data } = await api.patch<{ customer: Customer }>(
+    `/customers/${id}`,
+    body,
+  );
   return data.customer;
 }
 
@@ -406,31 +439,39 @@ export async function getCustomerLedger(id: string) {
 export async function updateCustomerLedgerEntry(
   customerId: string,
   entryId: string,
-  body: { amount?: number; entryDate?: string; notes?: string }
+  body: { amount?: number; entryDate?: string; notes?: string },
 ) {
-  const { data } = await api.patch<{ entry: CustomerLedgerEntry; balance: number }>(
-    `/customers/${customerId}/ledger/${entryId}`,
-    body
-  );
+  const { data } = await api.patch<{
+    entry: CustomerLedgerEntry;
+    balance: number;
+  }>(`/customers/${customerId}/ledger/${entryId}`, body);
   return data;
 }
 
-export async function deleteCustomerLedgerEntry(customerId: string, entryId: string) {
+export async function deleteCustomerLedgerEntry(
+  customerId: string,
+  entryId: string,
+) {
   const { data } = await api.delete<{ balance: number }>(
-    `/customers/${customerId}/ledger/${entryId}`
+    `/customers/${customerId}/ledger/${entryId}`,
   );
   return data;
 }
 
 export async function recordCustomerAdjustment(
   id: string,
-  body: { amount: number; entryDate: string; notes?: string }
+  body: { amount: number; entryDate: string; notes?: string },
 ) {
   const { data } = await api.post<{
     entry: CustomerLedgerEntry;
     balance: number;
     previousPending: number;
-    stats?: { orderCount: number; totalSales: number; totalPaid: number; totalDue?: number };
+    stats?: {
+      orderCount: number;
+      totalSales: number;
+      totalPaid: number;
+      totalDue?: number;
+    };
   }>(`/customers/${id}/adjustments`, body);
   return data;
 }
@@ -445,7 +486,7 @@ export async function recordCustomerAdjustment(
 export async function listDueCustomerInstruments() {
   return cachedGet("instruments-due", async () => {
     const { data } = await api.get<{ instruments: CustomerInstrument[] }>(
-      "/customers/instruments/due"
+      "/customers/instruments/due",
     );
     return data.instruments || [];
   });
@@ -459,14 +500,34 @@ export async function createCustomerInstrument(
     recordedDate: string;
     dueDate: string;
     notes?: string;
-  }
+    chequeNo?: string;
+    bank?: string;
+  },
 ) {
   invalidateReference("instruments-due");
   const { data } = await api.post<{ instrument: CustomerInstrument }>(
     `/customers/${customerId}/instruments`,
-    body
+    body,
   );
   return data.instrument;
+}
+
+export type InstrumentFilter = {
+  status?: CustomerInstrument["status"];
+  kind?: CustomerInstrument["kind"];
+  customer?: string;
+  q?: string;
+  dateFrom?: string;
+  dateTo?: string;
+};
+
+/** All cheques and promises across every party — the cheque register. */
+export async function listAllCustomerInstruments(params?: InstrumentFilter) {
+  const { data } = await api.get<{ instruments: CustomerInstrument[] }>(
+    "/customers/instruments",
+    { params },
+  );
+  return data.instruments || [];
 }
 
 export async function updateCustomerInstrument(
@@ -478,12 +539,14 @@ export async function updateCustomerInstrument(
     recordedDate?: string;
     dueDate?: string;
     notes?: string;
-  }
+    chequeNo?: string;
+    bank?: string;
+  },
 ) {
   invalidateReference("instruments-due");
   const { data } = await api.patch<{ instrument: CustomerInstrument }>(
     `/customers/${customerId}/instruments/${instrumentId}`,
-    body
+    body,
   );
   return data.instrument;
 }
@@ -492,21 +555,47 @@ export async function receiveCustomerInstrument(
   customerId: string,
   instrumentId: string,
   body: {
+    amount?: number;
     receivedDate: string;
     method?: string;
     notes?: string;
     confirmDuplicate?: boolean;
-  }
+  },
 ) {
   invalidateReference("instruments-due");
   const { data } = await api.post<{
     instrument: CustomerInstrument;
+    payment: CustomerPayment;
+    receivedNow: number;
+    receivedAmount: number;
+    remainingAmount: number;
     balance: number;
   }>(`/customers/${customerId}/instruments/${instrumentId}/receive`, body);
   return data;
 }
 
-export async function deleteCustomerInstrument(customerId: string, instrumentId: string) {
+export async function transferCustomerInstrument(
+  customerId: string,
+  instrumentId: string,
+  body: {
+    supplierId: string;
+    transferDate: string;
+    notes?: string;
+    confirmDuplicate?: boolean;
+  },
+) {
+  invalidateReference("instruments-due");
+  const { data } = await api.post<{
+    instrument: CustomerInstrument;
+    entry: { _id: string };
+    balance: number;
+  }>(`/customers/${customerId}/instruments/${instrumentId}/transfer`, body);
+  return data;
+}
+export async function deleteCustomerInstrument(
+  customerId: string,
+  instrumentId: string,
+) {
   invalidateReference("instruments-due");
   await api.delete(`/customers/${customerId}/instruments/${instrumentId}`);
 }
@@ -521,7 +610,7 @@ export async function recordCustomerPayment(
     notes?: string;
     reference?: string;
     confirmDuplicate?: boolean;
-  }
+  },
 ) {
   const { data } = await api.post<{
     payment: CustomerPayment;
@@ -542,7 +631,9 @@ export async function recordCustomerPayment(
 
 export async function listSalesmen(params?: { q?: string; active?: string }) {
   return cachedGet(referenceKey("salesmen", params), async () => {
-    const { data } = await api.get<{ salesmen: Salesman[] }>("/salesmen", { params });
+    const { data } = await api.get<{ salesmen: Salesman[] }>("/salesmen", {
+      params,
+    });
     return data.salesmen;
   });
 }
@@ -562,7 +653,10 @@ export async function createSalesman(body: Partial<Salesman>) {
 export async function updateSalesman(id: string, body: Partial<Salesman>) {
   // Writes change this list — drop the shared reference cache.
   invalidateReference("salesmen");
-  const { data } = await api.patch<{ salesman: Salesman }>(`/salesmen/${id}`, body);
+  const { data } = await api.patch<{ salesman: Salesman }>(
+    `/salesmen/${id}`,
+    body,
+  );
   return data.salesman;
 }
 
@@ -572,12 +666,12 @@ export async function paySalesman(
     expenseDate: string;
     amount: number;
     notes?: string;
-  }
+  },
 ) {
-  const { data } = await api.post<{ expense: BatchExpense; salesman: Salesman }>(
-    `/salesmen/${id}/pay`,
-    body
-  );
+  const { data } = await api.post<{
+    expense: BatchExpense;
+    salesman: Salesman;
+  }>(`/salesmen/${id}/pay`, body);
   return data;
 }
 
@@ -586,9 +680,12 @@ export async function listSalesmanPayments(params?: {
   dateTo?: string;
   salesmanId?: string;
 }) {
-  const { data } = await api.get<{ payments: BatchExpense[] }>("/salesmen/payments", {
-    params,
-  });
+  const { data } = await api.get<{ payments: BatchExpense[] }>(
+    "/salesmen/payments",
+    {
+      params,
+    },
+  );
   return data.payments;
 }
 
@@ -619,17 +716,23 @@ export type ListBuiltiesParams = {
 /** Paginated builty list — rows plus the page metadata the server sends. */
 export async function listBuiltiesPage(
   params?: ListBuiltiesParams,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ) {
-  const { data } = await api.get<{ builties: BuiltyRow[]; page?: BuiltyPage }>("/builty", {
-    params,
-    signal,
-  });
+  const { data } = await api.get<{ builties: BuiltyRow[]; page?: BuiltyPage }>(
+    "/builty",
+    {
+      params,
+      signal,
+    },
+  );
   return { rows: data.builties, page: data.page };
 }
 
 /** Rows only — for callers that do not page. */
-export async function listBuilties(params?: ListBuiltiesParams, signal?: AbortSignal) {
+export async function listBuilties(
+  params?: ListBuiltiesParams,
+  signal?: AbortSignal,
+) {
   const { rows } = await listBuiltiesPage(params, signal);
   return rows;
 }
@@ -667,7 +770,10 @@ export async function createBuilty(body: {
   notes?: string;
   confirmDuplicate?: boolean;
 }) {
-  const { data } = await api.post<{ builty: Builty; summary: BuiltySummary }>("/builty", body);
+  const { data } = await api.post<{ builty: Builty; summary: BuiltySummary }>(
+    "/builty",
+    body,
+  );
   return data;
 }
 
@@ -688,7 +794,7 @@ export async function updateBuilty(
     method: string;
     paymentDate: string;
     paymentNotes: string;
-  }>
+  }>,
 ) {
   const { data } = await api.patch<{
     builty: Builty;
@@ -700,7 +806,13 @@ export async function updateBuilty(
 
 export async function recordBuiltyPayment(
   id: string,
-  body: { amount: number; paymentDate: string; method?: string; notes?: string; reference?: string }
+  body: {
+    amount: number;
+    paymentDate: string;
+    method?: string;
+    notes?: string;
+    reference?: string;
+  },
 ) {
   const { data } = await api.post<{
     builty: Builty;
@@ -719,7 +831,7 @@ export async function updateBuiltyPayment(
     method?: string;
     notes?: string;
     reference?: string;
-  }
+  },
 ) {
   const { data } = await api.patch<{
     builty: Builty;
@@ -742,13 +854,19 @@ export async function deleteBuilty(id: string) {
   await api.delete(`/builty/${id}`);
 }
 
-export async function getSalesReport(params?: {
-  dateFrom?: string;
-  dateTo?: string;
-  groupId?: string;
-  customerId?: string;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: SalesReport }>("/builty/reports", { signal, params });
+export async function getSalesReport(
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    groupId?: string;
+    customerId?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: SalesReport }>("/builty/reports", {
+    signal,
+    params,
+  });
   return data.report;
 }
 
@@ -760,7 +878,7 @@ export function customerName(customer: Customer | string | null | undefined) {
 
 export function paymentStatusLabel(
   status: string | null | undefined,
-  t: (key: "orders.unpaid" | "orders.partial" | "orders.paid") => string
+  t: (key: "orders.unpaid" | "orders.partial" | "orders.paid") => string,
 ) {
   if (status === "paid") return t("orders.paid");
   if (status === "partial") return t("orders.partial");

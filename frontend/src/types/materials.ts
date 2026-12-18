@@ -22,6 +22,12 @@ export type Purchase = {
   ratePerKg: number;
   totalAmount: number;
   freightAmount: number;
+  discountAmount: number;
+  discountBasis?: "total" | "per_kg";
+  discountPerKg?: number;
+  discountPercent?: number;
+  discountType?: "cash" | "advance" | null;
+  discountNotes?: string;
   amountPaid: number;
   balance: number;
   payable?: number;
@@ -37,6 +43,12 @@ export type LedgerEntry = {
   _id: string;
   supplier: string | { _id: string; name: string; nameUr?: string };
   type: "purchase" | "payment" | "adjustment";
+  method?: "cash" | "cheque" | "online" | "bank" | "other" | null;
+  sourceParty?: string | { _id: string; name: string } | null;
+  sourceInstrument?:
+    | string
+    | { _id: string; amount: number; dueDate?: string; status?: string }
+    | null;
   amount: number;
   signedAmount?: number | null;
   appliesTo?: string | null;
@@ -51,6 +63,11 @@ export type LedgerEntry = {
         materialType?: MaterialType;
         totalAmount?: number;
         freightAmount?: number;
+        discountAmount?: number;
+        discountBasis?: "total" | "per_kg";
+        discountPerKg?: number;
+        discountPercent?: number;
+        discountType?: "cash" | "advance" | null;
         amountPaid?: number;
         balance?: number;
         purchaseDate?: string;
@@ -86,6 +103,7 @@ export type PurchaseReport = {
   totals: {
     totalKg: number;
     totalSpend: number;
+    totalDiscount?: number;
     totalPaid?: number;
     paidKg?: number;
     purchaseCount: number;
@@ -103,6 +121,11 @@ export type PurchaseReport = {
     ratePerKg: number;
     totalAmount: number;
     freightAmount: number;
+    discountAmount: number;
+    discountBasis?: "total" | "per_kg";
+    discountPerKg?: number;
+    discountPercent?: number;
+    discountType?: "cash" | "advance" | null;
     spend: number;
     amountPaid: number;
     balance: number;
@@ -113,6 +136,7 @@ export type PurchaseReport = {
     name: string;
     totalKg: number;
     totalSpend: number;
+    totalDiscount?: number;
     purchaseCount: number;
     avgRate: number;
   }>;
@@ -122,6 +146,7 @@ export type PurchaseReport = {
     name: string;
     totalKg: number;
     totalSpend: number;
+    totalDiscount?: number;
     purchaseCount: number;
     avgRate: number;
     minRate: number;
@@ -131,6 +156,7 @@ export type PurchaseReport = {
     materialType: MaterialType | string;
     totalKg: number;
     totalSpend: number;
+    totalDiscount?: number;
     totalPaid?: number;
     paidKg?: number;
     purchaseCount: number;

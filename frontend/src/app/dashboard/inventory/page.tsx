@@ -25,7 +25,13 @@ import {
 import { getLiveInventoryReport } from "@/lib/inventory-api";
 import type { PurchaseReport, StockSummary, Supplier } from "@/types/materials";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -73,9 +79,15 @@ const purchaseSchema = z.object({
   quantityKg: z
     .number()
     .positive("Quantity must be greater than 0")
-    .refine((n) => Number.isInteger(n), "Quantity must be whole kilograms (no grams)"),
+    .refine(
+      (n) => Number.isInteger(n),
+      "Quantity must be whole kilograms (no grams)",
+    ),
   ratePerKg: z.number().positive("Rate per kg is required"),
   purchaseDate: z.string().min(1, "Date is required"),
+  discountAmount: z.number().min(0).optional(),
+  discountBasis: z.enum(["total", "per_kg"]),
+  discountType: z.enum(["cash", "advance"]),
   invoiceNo: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -96,7 +108,9 @@ export default function InventoryPage() {
     isThisMonth,
   } = usePersistedDateRange();
   const [stock, setStock] = useState<StockSummary | null>(null);
-  const [purchaseReport, setPurchaseReport] = useState<PurchaseReport | null>(null);
+  const [purchaseReport, setPurchaseReport] = useState<PurchaseReport | null>(
+    null,
+  );
   const [hubUnits, setHubUnits] = useState(0);
   const [drumUnits, setDrumUnits] = useState(0);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -114,7 +128,11 @@ export default function InventoryPage() {
 
   const hydrated = rangeHydrated && modeHydrated;
   const stockAsOf =
-    mode === "asOf" ? asOf : isThisMonth ? todayInput() : dateTo || todayInput();
+    mode === "asOf"
+      ? asOf
+      : isThisMonth
+        ? todayInput()
+        : dateTo || todayInput();
   const stockHint =
     mode !== "asOf" && isThisMonth
       ? t("invReportsHub.stockThisMonthHint")
@@ -146,6 +164,9 @@ export default function InventoryPage() {
       quantityKg: 0,
       ratePerKg: 0,
       purchaseDate: todayInput(),
+      discountAmount: 0,
+      discountBasis: "total",
+      discountType: "cash",
       invoiceNo: "",
       notes: "",
     },
@@ -156,22 +177,32 @@ export default function InventoryPage() {
   const totalAmount = useMemo(() => {
     const qn = Number(qty);
     const r = Number(rate);
-    if (!Number.isFinite(qn) || qn <= 0 || !Number.isFinite(r) || r <= 0) return 0;
+    if (!Number.isFinite(qn) || qn <= 0 || !Number.isFinite(r) || r <= 0)
+      return 0;
     return roundMoney(qn * r);
   }, [qty, rate]);
 
+  const discountAmount = form.watch("discountAmount");
+  const discountBasis = form.watch("discountBasis");
+  const netTotalAmount = useMemo(() => {
+    const discount =
+      discountBasis === "per_kg"
+        ? (Number(discountAmount) || 0) * Number(qty || 0)
+        : Number(discountAmount) || 0;
+    return roundMoney(Math.max(0, totalAmount - discount));
+  }, [discountAmount, discountBasis, qty, totalAmount]);
   const activeSuppliers = useMemo(
     () => suppliers.filter((s) => s.isActive),
-    [suppliers]
+    [suppliers],
   );
 
   const scrapPurchased = useMemo(
     () => materialTotals(purchaseReport, "scrap"),
-    [purchaseReport]
+    [purchaseReport],
   );
   const daigPurchased = useMemo(
     () => materialTotals(purchaseReport, "daig"),
-    [purchaseReport]
+    [purchaseReport],
   );
 
   const load = useCallback(async () => {
@@ -267,16 +298,22 @@ export default function InventoryPage() {
         invoiceNo: values.invoiceNo,
         notes: values.notes,
         freightAmount: 0,
+        discountAmount: values.discountAmount,
+        discountBasis: values.discountBasis,
+        discountPerKg:
+          values.discountBasis === "per_kg" ? values.discountAmount : 0,
+        discountType:
+          (values.discountAmount || 0) > 0 ? values.discountType : undefined,
         amountPaid: 0,
       };
-      const { result: purchase, cancelled } = await withSameDayConfirm((confirmDuplicate) =>
-        createPurchase({ ...body, confirmDuplicate })
+      const { result: purchase, cancelled } = await withSameDayConfirm(
+        (confirmDuplicate) => createPurchase({ ...body, confirmDuplicate }),
       );
       if (cancelled || !purchase) return;
       toast.success(
         purchase.invoiceNo
           ? `Purchase saved (${purchase.invoiceNo}) — due on supplier account`
-          : t("purchases.saved")
+          : t("purchases.saved"),
       );
       form.reset({
         supplier: values.supplier,
@@ -284,6 +321,9 @@ export default function InventoryPage() {
         quantityKg: 0,
         ratePerKg: 0,
         purchaseDate: todayInput(),
+        discountAmount: 0,
+        discountBasis: values.discountBasis,
+        discountType: values.discountType,
         invoiceNo: "",
         notes: "",
       });
@@ -374,15 +414,23 @@ export default function InventoryPage() {
             {[
               {
                 label: t("purchases.scrapPurchased"),
-                value: purchaseReport ? `${formatKg(scrapPurchased.totalKg)} kg` : "—",
-                detail: purchaseReport ? formatMoney(scrapPurchased.totalSpend) : "—",
+                value: purchaseReport
+                  ? `${formatKg(scrapPurchased.totalKg)} kg`
+                  : "—",
+                detail: purchaseReport
+                  ? formatMoney(scrapPurchased.totalSpend)
+                  : "—",
                 hint: t("purchases.scrapHubLabel"),
                 accent: "bg-chart-1",
               },
               {
                 label: t("purchases.daigPurchased"),
-                value: purchaseReport ? `${formatKg(daigPurchased.totalKg)} kg` : "—",
-                detail: purchaseReport ? formatMoney(daigPurchased.totalSpend) : "—",
+                value: purchaseReport
+                  ? `${formatKg(daigPurchased.totalKg)} kg`
+                  : "—",
+                detail: purchaseReport
+                  ? formatMoney(daigPurchased.totalSpend)
+                  : "—",
                 hint: t("purchases.daigDrumLabel"),
                 accent: "bg-chart-2",
               },
@@ -391,20 +439,29 @@ export default function InventoryPage() {
                 value: purchaseReport
                   ? `${formatKg(purchaseReport.totals.totalKg)} kg`
                   : "—",
-                detail: purchaseReport ? formatMoney(purchaseReport.totals.totalSpend) : "—",
+                detail: purchaseReport
+                  ? formatMoney(purchaseReport.totals.totalSpend)
+                  : "—",
                 hint: t("purchases.purchasedKgHint"),
                 accent: "bg-chart-3",
               },
             ].map((stat) => (
               <Card key={stat.label} className="relative overflow-hidden py-0">
-                <span className={`absolute inset-x-0 top-0 h-1 ${stat.accent}`} aria-hidden />
+                <span
+                  className={`absolute inset-x-0 top-0 h-1 ${stat.accent}`}
+                  aria-hidden
+                />
                 <CardContent className="p-5">
                   <p className="font-data text-[10px] tracking-[0.15em] text-muted-foreground uppercase">
                     {stat.label}
                   </p>
-                  <p className="font-data mt-2 text-2xl font-medium">{stat.value}</p>
+                  <p className="font-data mt-2 text-2xl font-medium">
+                    {stat.value}
+                  </p>
                   <p className="font-data mt-1 text-lg">{stat.detail}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{stat.hint}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {stat.hint}
+                  </p>
                 </CardContent>
               </Card>
             ))}
@@ -414,15 +471,23 @@ export default function InventoryPage() {
             {[
               {
                 label: t("purchases.scrapSpend"),
-                value: purchaseReport ? `${formatKg(scrapPurchased.paidKg)} kg` : "—",
-                detail: purchaseReport ? formatMoney(scrapPurchased.totalPaid) : "—",
+                value: purchaseReport
+                  ? `${formatKg(scrapPurchased.paidKg)} kg`
+                  : "—",
+                detail: purchaseReport
+                  ? formatMoney(scrapPurchased.totalPaid)
+                  : "—",
                 hint: t("purchases.paidKgHint"),
                 accent: "bg-chart-1",
               },
               {
                 label: t("purchases.daigSpend"),
-                value: purchaseReport ? `${formatKg(daigPurchased.paidKg)} kg` : "—",
-                detail: purchaseReport ? formatMoney(daigPurchased.totalPaid) : "—",
+                value: purchaseReport
+                  ? `${formatKg(daigPurchased.paidKg)} kg`
+                  : "—",
+                detail: purchaseReport
+                  ? formatMoney(daigPurchased.totalPaid)
+                  : "—",
                 hint: t("purchases.paidKgHint"),
                 accent: "bg-chart-2",
               },
@@ -439,14 +504,21 @@ export default function InventoryPage() {
               },
             ].map((stat) => (
               <Card key={stat.label} className="relative overflow-hidden py-0">
-                <span className={`absolute inset-x-0 top-0 h-1 ${stat.accent}`} aria-hidden />
+                <span
+                  className={`absolute inset-x-0 top-0 h-1 ${stat.accent}`}
+                  aria-hidden
+                />
                 <CardContent className="p-5">
                   <p className="font-data text-[10px] tracking-[0.15em] text-muted-foreground uppercase">
                     {stat.label}
                   </p>
-                  <p className="font-data mt-2 text-2xl font-medium">{stat.value}</p>
+                  <p className="font-data mt-2 text-2xl font-medium">
+                    {stat.value}
+                  </p>
                   <p className="font-data mt-1 text-lg">{stat.detail}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{stat.hint}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {stat.hint}
+                  </p>
                 </CardContent>
               </Card>
             ))}
@@ -484,13 +556,20 @@ export default function InventoryPage() {
               },
             ].map((stat) => (
               <Card key={stat.label} className="relative overflow-hidden py-0">
-                <span className={`absolute inset-x-0 top-0 h-1 ${stat.accent}`} aria-hidden />
+                <span
+                  className={`absolute inset-x-0 top-0 h-1 ${stat.accent}`}
+                  aria-hidden
+                />
                 <CardContent className="p-5">
                   <p className="font-data text-[10px] tracking-[0.15em] text-muted-foreground uppercase">
                     {stat.label}
                   </p>
-                  <p className="font-data mt-2 text-2xl font-medium">{stat.value}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{stat.hint}</p>
+                  <p className="font-data mt-2 text-2xl font-medium">
+                    {stat.value}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {stat.hint}
+                  </p>
                 </CardContent>
               </Card>
             ))}
@@ -500,7 +579,9 @@ export default function InventoryPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-nameplate text-sm">{t("purchases.recordTitle")}</CardTitle>
+          <CardTitle className="text-nameplate text-sm">
+            {t("purchases.recordTitle")}
+          </CardTitle>
           <CardDescription>{t("purchases.recordDesc")}</CardDescription>
         </CardHeader>
         <CardContent>
@@ -610,11 +691,61 @@ export default function InventoryPage() {
               </p>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="purchaseDate">{t("purchases.purchaseDate")}</Label>
-              <Input id="purchaseDate" type="date" {...form.register("purchaseDate")} />
+              <Label htmlFor="purchaseDate">
+                {t("purchases.purchaseDate")}
+              </Label>
+              <Input
+                id="purchaseDate"
+                type="date"
+                {...form.register("purchaseDate")}
+              />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="invoiceNo">{t("purchases.invoiceOptional")}</Label>
+              <Label>
+                Discount {discountBasis === "per_kg" ? "per kg" : "amount"}
+              </Label>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                {...form.register("discountAmount", {
+                  valueAsNumber: true,
+                })}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>Discount basis</Label>
+              <select
+                className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm dark:bg-input/30"
+                {...form.register("discountBasis")}
+              >
+                <option value="total">Discount on total</option>
+                <option value="per_kg">Discount per kg</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>Discount type</Label>
+              <select
+                className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm dark:bg-input/30"
+                {...form.register("discountType")}
+              >
+                <option value="cash">Cash payment</option>
+                <option value="advance">Advance payment</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>Net payable</Label>
+              <Input
+                readOnly
+                tabIndex={-1}
+                className="bg-muted/50"
+                value={netTotalAmount > 0 ? netTotalAmount : ""}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="invoiceNo">
+                {t("purchases.invoiceOptional")}
+              </Label>
               <Input
                 id="invoiceNo"
                 placeholder={t("purchases.phInvoice")}
@@ -628,7 +759,9 @@ export default function InventoryPage() {
             <div className="flex flex-col gap-2 md:col-span-2 xl:col-span-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="font-data text-sm text-muted-foreground">
                 {t("purchases.amountDue")}{" "}
-                <span className="text-foreground">{formatMoney(totalAmount)}</span>
+                <span className="text-foreground">
+                  {formatMoney(totalAmount)}
+                </span>
                 <span className="ms-2 text-xs">{t("purchases.payLater")}</span>
               </p>
               <Button type="submit" disabled={saving} className="gap-2">

@@ -45,6 +45,7 @@ const SCREENS = [
   { id: "builty_history", href: "/dashboard/builty/history", label: "Builty history" },
 
   { id: "claims", href: "/dashboard/claims", label: "Claims" },
+  { id: "cheques", href: "/dashboard/cheques", label: "Cheques — register, receive, transfer to supplier" },
   { id: "suppliers", href: "/dashboard/suppliers", label: "Suppliers" },
   { id: "supplier_records", href: "/dashboard/suppliers/records", label: "Supplier records" },
   { id: "salesmen", href: "/dashboard/salesmen", label: "Salesmen" },

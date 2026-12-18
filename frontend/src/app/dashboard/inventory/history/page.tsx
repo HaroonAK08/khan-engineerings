@@ -82,19 +82,32 @@ export default function InventoryHistoryPage() {
   const [formMaterial, setFormMaterial] = useState<"scrap" | "daig">("scrap");
   const [formQty, setFormQty] = useState("");
   const [formRate, setFormRate] = useState("");
+  const [formDiscount, setFormDiscount] = useState("");
+  const [formDiscountBasis, setFormDiscountBasis] = useState<
+    "total" | "per_kg"
+  >("total");
+  const [formDiscountType, setFormDiscountType] = useState<"cash" | "advance">(
+    "cash",
+  );
   const [formDate, setFormDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const activeSuppliers = useMemo(
     () => suppliers.filter((s) => s.isActive),
-    [suppliers]
+    [suppliers],
   );
 
   const formTotal = useMemo(() => {
     const qty = Number(formQty);
     const rate = Number(formRate);
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+    if (
+      !Number.isFinite(qty) ||
+      qty <= 0 ||
+      !Number.isFinite(rate) ||
+      rate <= 0
+    )
+      return 0;
     return roundMoney(qty * rate);
   }, [formQty, formRate]);
 
@@ -125,13 +138,14 @@ export default function InventoryHistoryPage() {
       list = list.filter((p) => dayKey(new Date(p.purchaseDate)) <= dateTo);
     }
     return list.sort(
-      (a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime()
+      (a, b) =>
+        new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime(),
     );
   }, [purchases, dateFrom, dateTo]);
 
   const total = useMemo(
     () => filtered.reduce((s, p) => s + (p.payable ?? p.totalAmount), 0),
-    [filtered]
+    [filtered],
   );
 
   const hasDateFilter = Boolean(dateFrom || dateTo);
@@ -146,6 +160,15 @@ export default function InventoryHistoryPage() {
     setFormMaterial((p.materialType || "scrap") === "daig" ? "daig" : "scrap");
     setFormQty(String(p.quantityKg));
     setFormRate(String(p.ratePerKg));
+    setFormDiscount(
+      String(
+        p.discountBasis === "per_kg"
+          ? p.discountPerKg || ""
+          : p.discountAmount || "",
+      ),
+    );
+    setFormDiscountBasis(p.discountBasis === "per_kg" ? "per_kg" : "total");
+    setFormDiscountType(p.discountType === "advance" ? "advance" : "cash");
     setFormDate(dayKey(new Date(p.purchaseDate)));
     setDialogOpen(true);
   }
@@ -178,6 +201,13 @@ export default function InventoryHistoryPage() {
         quantityKg: qty,
         ratePerKg: rate,
         totalAmount: roundMoney(qty * rate),
+        discountAmount: Math.max(0, Number(formDiscount) || 0),
+        discountBasis: formDiscountBasis,
+        discountPerKg:
+          formDiscountBasis === "per_kg"
+            ? Math.max(0, Number(formDiscount) || 0)
+            : 0,
+        discountType: Number(formDiscount) > 0 ? formDiscountType : undefined,
         purchaseDate: formDate,
       });
       toast.success(t("purchases.entryUpdated"));
@@ -228,7 +258,9 @@ export default function InventoryHistoryPage() {
             <ArrowLeft className="size-3" />
             {t("purchases.backToInventory")}
           </Link>
-          <h1 className="text-nameplate text-xl">{t("purchases.historyTitle")}</h1>
+          <h1 className="text-nameplate text-xl">
+            {t("purchases.historyTitle")}
+          </h1>
         </div>
       </div>
 
@@ -282,7 +314,9 @@ export default function InventoryHistoryPage() {
             <div className="grid gap-1.5">
               <Label>{t("purchases.recordsTotalLabel")}</Label>
               <div className="flex h-11 items-center rounded-md border bg-muted/30 px-3">
-                <span className="font-data text-base font-semibold">{formatMoney(total)}</span>
+                <span className="font-data text-base font-semibold">
+                  {formatMoney(total)}
+                </span>
               </div>
             </div>
           </div>
@@ -296,7 +330,9 @@ export default function InventoryHistoryPage() {
       ) : filtered.length === 0 ? (
         <Card>
           <CardContent className="py-14 text-center text-sm text-muted-foreground">
-            {hasDateFilter ? t("purchases.recordsEmptyFiltered") : t("purchases.recordsEmpty")}
+            {hasDateFilter
+              ? t("purchases.recordsEmptyFiltered")
+              : t("purchases.recordsEmpty")}
           </CardContent>
         </Card>
       ) : (
@@ -308,8 +344,13 @@ export default function InventoryHistoryPage() {
                   <TallyHead label={t("common.tally")} />
                   <TableHead>{t("purchases.col.date")}</TableHead>
                   <TableHead>{t("purchases.col.name")}</TableHead>
-                  <TableHead className="text-right">{t("purchases.col.qty")}</TableHead>
-                  <TableHead className="text-right">{t("purchases.col.rate")}</TableHead>
+                  <TableHead className="text-right">
+                    {t("purchases.col.qty")}
+                  </TableHead>
+                  <TableHead className="text-right">
+                    {t("purchases.col.rate")}
+                  </TableHead>
+                  <TableHead className="text-right">Discount</TableHead>
                   <TableHead>{t("purchases.col.hubDrum")}</TableHead>
                   <TableHead className="text-end">{t("exp.actions")}</TableHead>
                 </TableRow>
@@ -322,13 +363,20 @@ export default function InventoryHistoryPage() {
                       onChange={(next) => setCheckedState(p._id, next)}
                       label={t("common.tally")}
                     />
-                    <TableCell className="font-data">{formatDate(p.purchaseDate)}</TableCell>
-                    <TableCell className="font-medium">{supplierName(p.supplier)}</TableCell>
+                    <TableCell className="font-data">
+                      {formatDate(p.purchaseDate)}
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {supplierName(p.supplier)}
+                    </TableCell>
                     <TableCell className="font-data text-right">
                       {formatKg(p.quantityKg)} kg
                     </TableCell>
                     <TableCell className="font-data text-right">
                       {formatMoney(p.ratePerKg)}
+                    </TableCell>
+                    <TableCell className="font-data text-right">
+                      {formatMoney(p.discountAmount || 0)}
                     </TableCell>
                     <TableCell>{materialLabel(p.materialType)}</TableCell>
                     <TableCell className="text-end">
@@ -360,7 +408,7 @@ export default function InventoryHistoryPage() {
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableCell colSpan={6} className="font-medium">
+                  <TableCell colSpan={7} className="font-medium">
                     {t("purchases.recordsTotalLabel")}
                   </TableCell>
                   <TableCell className="text-end font-data font-semibold">
@@ -401,7 +449,9 @@ export default function InventoryHistoryPage() {
               <select
                 className="h-11 rounded-lg border border-input bg-transparent px-2.5 text-base dark:bg-input/30"
                 value={formMaterial}
-                onChange={(e) => setFormMaterial(e.target.value as "scrap" | "daig")}
+                onChange={(e) =>
+                  setFormMaterial(e.target.value as "scrap" | "daig")
+                }
               >
                 <option value="scrap">{t("prod.hub")}</option>
                 <option value="daig">{t("prod.drum")}</option>
@@ -445,6 +495,50 @@ export default function InventoryHistoryPage() {
                 onChange={(e) => setFormDate(e.target.value)}
                 className="h-11"
               />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label>
+                  Discount{" "}
+                  {formDiscountBasis === "per_kg" ? "per kg" : "amount"}
+                </Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={formDiscount}
+                  onChange={(e) => {
+                    setFormDiscount(e.target.value);
+                  }}
+                  className="h-11"
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Discount basis</Label>
+                <select
+                  className="h-11 rounded-lg border border-input bg-transparent px-2.5 text-base dark:bg-input/30"
+                  value={formDiscountBasis}
+                  onChange={(e) =>
+                    setFormDiscountBasis(e.target.value as "total" | "per_kg")
+                  }
+                >
+                  <option value="total">Discount on total</option>
+                  <option value="per_kg">Discount per kg</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Discount type</Label>
+              <select
+                className="h-11 rounded-lg border border-input bg-transparent px-2.5 text-base dark:bg-input/30"
+                value={formDiscountType}
+                onChange={(e) =>
+                  setFormDiscountType(e.target.value as "cash" | "advance")
+                }
+              >
+                <option value="cash">Cash payment</option>
+                <option value="advance">Advance payment</option>
+              </select>
             </div>
           </div>
           <DialogFooter className="gap-2 sm:justify-between">

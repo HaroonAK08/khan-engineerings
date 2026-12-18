@@ -36,7 +36,7 @@ function toObjectId(id) {
 }
 
 const PURCHASE_POPULATE =
-  "quantityKg ratePerKg invoiceNo materialType totalAmount freightAmount amountPaid balance purchaseDate notes";
+  "quantityKg ratePerKg invoiceNo materialType totalAmount freightAmount discountAmount discountBasis discountPerKg discountPercent discountType amountPaid balance purchaseDate notes";
 
 async function syncPurchasePaid(purchaseId) {
   if (!purchaseId) return null;
@@ -82,7 +82,7 @@ async function syncSupplierPurchaseBalances(supplierId) {
       ...purchases.map((p) => ({
         id: String(p._id),
         date: p.purchaseDate,
-        amount: (p.totalAmount || 0) + (p.freightAmount || 0),
+        amount: (p.totalAmount || 0) + (p.freightAmount || 0) - (p.discountAmount || 0),
         kind: "invoice",
       })),
       ...adjustments.map((a) => ({
@@ -98,7 +98,7 @@ async function syncSupplierPurchaseBalances(supplierId) {
 
   for (const purchase of purchases) {
     const payable = roundMoney(
-      (purchase.totalAmount || 0) + (purchase.freightAmount || 0)
+      (purchase.totalAmount || 0) + (purchase.freightAmount || 0) - (purchase.discountAmount || 0)
     );
     const amountPaid = roundMoney(Math.min(paid.get(String(purchase._id)) || 0, payable));
     const balance = roundMoney(Math.max(0, payable - amountPaid));
@@ -145,6 +145,8 @@ async function listBySupplier(supplierId, { dateFrom, dateTo } = {}) {
   }
   return LedgerEntry.find(filter)
     .populate("purchase", PURCHASE_POPULATE)
+    .populate("sourceParty", "name")
+    .populate("sourceInstrument", "amount dueDate status")
     .sort({ entryDate: -1, createdAt: -1 });
 }
 
@@ -153,7 +155,7 @@ async function getBalance(supplierId) {
 }
 
 async function recordPayment(supplierId, data = {}) {
-  const { amount, entryDate, notes, purchaseId, appliesTo } = data;
+  const { amount, entryDate, notes, purchaseId, appliesTo, method, sourceInstrument, sourceParty } = data;
   const supplier = await supplierService.getById(supplierId);
   const n = roundMoney(Number(amount));
   if (!Number.isFinite(n) || n <= 0) throw httpError("Payment amount must be greater than 0", 400);
@@ -199,9 +201,26 @@ async function recordPayment(supplierId, data = {}) {
     }
   }
 
+  const payMethod = ["cash", "cheque", "online", "bank", "other"].includes(method)
+    ? method
+    : "cash";
+  let sourceInstrumentId = null;
+  let sourcePartyId = null;
+  if (sourceInstrument) {
+    if (!mongoose.isValidObjectId(sourceInstrument)) throw httpError("Invalid source cheque", 400);
+    sourceInstrumentId = sourceInstrument;
+  }
+  if (sourceParty) {
+    if (!mongoose.isValidObjectId(sourceParty)) throw httpError("Invalid source party", 400);
+    sourcePartyId = sourceParty;
+  }
+
   const entry = await LedgerEntry.create({
     supplier: supplierId,
     type: "payment",
+    method: payMethod,
+    sourceInstrument: sourceInstrumentId,
+    sourceParty: sourcePartyId,
     amount: n,
     purchase: purchase ? purchase._id : null,
     appliesTo: appliesToId,
@@ -281,6 +300,13 @@ async function removeEntry(supplierId, entryId) {
     throw httpError("Delete this purchase from inventory / purchase history", 400);
   }
   await entry.deleteOne();
+  if (entry.sourceInstrument) {
+    const CustomerInstrument = require("../customers/customer-instrument.model");
+    await CustomerInstrument.updateOne(
+      { _id: entry.sourceInstrument, "transfer.ledgerEntry": entry._id },
+      { $set: { status: "pending", "transfer.supplier": null, "transfer.ledgerEntry": null, "transfer.transferDate": null, "transfer.notes": "" } }
+    );
+  }
   await syncSupplierPurchaseBalances(supplierId);
   const balance = await getBalance(supplierId);
   return { balance };

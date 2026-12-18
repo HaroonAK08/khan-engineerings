@@ -59,6 +59,7 @@ function pageLabel(pathname: string | null) {
     ["/dashboard/expenses/salaries", "Salaries"],
     ["/dashboard/expenses", "Expenses"],
     ["/dashboard/claims", "Claims"],
+    ["/dashboard/cheques", "Cheques"],
     ["/dashboard/reports", "Reports"],
     ["/dashboard/products", "Products"],
   ];

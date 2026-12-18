@@ -24,13 +24,15 @@ function parseDate(value, label = "Date") {
 
 function assertPositiveNumber(value, label) {
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) throw httpError(`${label} must be greater than 0`, 400);
+  if (!Number.isFinite(n) || n <= 0)
+    throw httpError(`${label} must be greater than 0`, 400);
   return n;
 }
 
 function assertNonNegative(value, label) {
   const n = Number(value);
-  if (!Number.isFinite(n) || n < 0) throw httpError(`${label} must be 0 or greater`, 400);
+  if (!Number.isFinite(n) || n < 0)
+    throw httpError(`${label} must be 0 or greater`, 400);
   return Math.round(n * 100) / 100;
 }
 
@@ -44,7 +46,10 @@ function roundKg(n) {
 
 /** Auto invoice when supplier bill number not provided: PUR-YYYYMMDD-001 */
 async function nextPurchaseInvoiceNo(purchaseDate) {
-  const d = purchaseDate instanceof Date ? purchaseDate : new Date(purchaseDate || Date.now());
+  const d =
+    purchaseDate instanceof Date
+      ? purchaseDate
+      : new Date(purchaseDate || Date.now());
   const prefix = d.toISOString().slice(0, 10).replace(/-/g, "");
   const count = await Purchase.countDocuments({
     invoiceNo: new RegExp(`^PUR-${prefix}`),
@@ -52,7 +57,17 @@ async function nextPurchaseInvoiceNo(purchaseDate) {
   return `PUR-${prefix}-${String(count + 1).padStart(3, "0")}`;
 }
 
-function computeAmounts({ quantityKg, ratePerKg, totalAmount, freightAmount = 0, amountPaid = 0 }) {
+function computeAmounts({
+  quantityKg,
+  ratePerKg,
+  totalAmount,
+  freightAmount = 0,
+  discountAmount = 0,
+  discountBasis = "total",
+  discountPerKg = 0,
+  discountPercent = 0,
+  amountPaid = 0,
+}) {
   let materialTotal;
   let rate;
 
@@ -65,14 +80,35 @@ function computeAmounts({ quantityKg, ratePerKg, totalAmount, freightAmount = 0,
   }
 
   const freight = assertNonNegative(freightAmount ?? 0, "Freight");
+  const basis = discountBasis === "per_kg" ? "per_kg" : "total";
+  const perKg = assertNonNegative(discountPerKg ?? 0, "Discount per kg");
+  const enteredDiscount = assertNonNegative(discountAmount ?? 0, "Discount");
+  const legacyPercent = assertNonNegative(
+    discountPercent ?? 0,
+    "Discount percentage",
+  );
+  const discount = roundMoney(
+    basis === "per_kg"
+      ? quantityKg * perKg
+      : legacyPercent > 0
+        ? (materialTotal + freight) * (legacyPercent / 100)
+        : enteredDiscount,
+  );
+  const grossPayable = roundMoney(materialTotal + freight);
+  if (discount > grossPayable)
+    throw httpError("Discount cannot exceed payable", 400);
+  const payable = roundMoney(grossPayable - discount);
   const paid = assertNonNegative(amountPaid ?? 0, "Amount paid");
-  const payable = roundMoney(materialTotal + freight);
   if (paid > payable) throw httpError("Amount paid cannot exceed payable", 400);
   const balance = roundMoney(payable - paid);
   return {
     totalAmount: materialTotal,
     ratePerKg: rate,
     freightAmount: freight,
+    discountAmount: discount,
+    discountBasis: basis,
+    discountPerKg: basis === "per_kg" ? perKg : 0,
+    discountPercent: 0,
     amountPaid: paid,
     balance,
     payable,
@@ -92,18 +128,44 @@ async function create(data) {
   if (!Number.isInteger(quantityKg)) {
     throw httpError("Quantity must be whole kilograms (no grams)", 400);
   }
-  const hasTotal = data.totalAmount !== undefined && data.totalAmount !== null && data.totalAmount !== "";
-  if (!hasTotal && (data.ratePerKg === undefined || data.ratePerKg === null || data.ratePerKg === "")) {
+  const hasTotal =
+    data.totalAmount !== undefined &&
+    data.totalAmount !== null &&
+    data.totalAmount !== "";
+  if (
+    !hasTotal &&
+    (data.ratePerKg === undefined ||
+      data.ratePerKg === null ||
+      data.ratePerKg === "")
+  ) {
     throw httpError("Provide rate per kg or total amount", 400);
   }
-  const { totalAmount, ratePerKg, freightAmount, amountPaid, balance, payable } = computeAmounts({
+  const {
+    totalAmount,
+    ratePerKg,
+    freightAmount,
+    discountAmount,
+    discountBasis,
+    discountPerKg,
+    discountPercent,
+    amountPaid,
+    balance,
+    payable,
+  } = computeAmounts({
     quantityKg,
     ratePerKg: data.ratePerKg,
     totalAmount: hasTotal ? data.totalAmount : undefined,
     freightAmount: data.freightAmount ?? 0,
+    discountAmount: data.discountAmount ?? 0,
+    discountBasis: data.discountBasis ?? "total",
+    discountPerKg: data.discountPerKg ?? 0,
+    discountPercent: 0,
     amountPaid: data.amountPaid ?? 0,
   });
-  const purchaseDate = parseDate(data.purchaseDate || new Date(), "Purchase date");
+  const purchaseDate = parseDate(
+    data.purchaseDate || new Date(),
+    "Purchase date",
+  );
 
   if (!wantsConfirmDuplicate(data)) {
     const { start, end } = dayRange(purchaseDate);
@@ -119,14 +181,15 @@ async function create(data) {
       const supplier = await supplierService.getById(data.supplier);
       const supplierName = supplier?.name || "this supplier";
       const err = sameDayDuplicateError(
-        `Trying to create a duplicate purchase entry on the same day for "${supplierName}" (${materialType}, ${quantityKg} kg). Do you want to continue?`
+        `Trying to create a duplicate purchase entry on the same day for "${supplierName}" (${materialType}, ${quantityKg} kg). Do you want to continue?`,
       );
       err.existingId = existing._id;
       throw err;
     }
   }
 
-  const invoiceNo = data.invoiceNo?.trim() || (await nextPurchaseInvoiceNo(purchaseDate));
+  const invoiceNo =
+    data.invoiceNo?.trim() || (await nextPurchaseInvoiceNo(purchaseDate));
 
   const purchase = await Purchase.create({
     supplier: data.supplier,
@@ -135,6 +198,14 @@ async function create(data) {
     ratePerKg,
     totalAmount,
     freightAmount,
+    discountAmount,
+    discountBasis,
+    discountPerKg,
+    discountPercent,
+    discountType: ["cash", "advance"].includes(data.discountType)
+      ? data.discountType
+      : null,
+    discountNotes: data.discountNotes?.trim() || "",
     amountPaid,
     balance,
     vehicleNo: data.vehicleNo?.trim() || "",
@@ -166,7 +237,10 @@ async function create(data) {
   const ledgerService = require("../ledger/ledger.service");
   await ledgerService.syncSupplierPurchaseBalances(data.supplier);
 
-  const populated = await Purchase.findById(purchase._id).populate("supplier", "name nameUr phone isActive");
+  const populated = await Purchase.findById(purchase._id).populate(
+    "supplier",
+    "name nameUr phone isActive",
+  );
   try {
     const inventoryService = require("../inventory/inventory.service");
     await inventoryService.onPurchaseCreated(populated);
@@ -206,7 +280,10 @@ async function list({ supplier, dateFrom, dateTo, q, materialType } = {}) {
 }
 
 async function getById(id) {
-  const purchase = await Purchase.findById(id).populate("supplier", "name nameUr phone isActive");
+  const purchase = await Purchase.findById(id).populate(
+    "supplier",
+    "name nameUr phone isActive",
+  );
   if (!purchase) throw httpError("Purchase not found", 404);
   return purchase;
 }
@@ -232,21 +309,55 @@ async function update(id, data) {
     }
   }
 
-  const hasTotal = data.totalAmount !== undefined && data.totalAmount !== null && data.totalAmount !== "";
+  const hasTotal =
+    data.totalAmount !== undefined &&
+    data.totalAmount !== null &&
+    data.totalAmount !== "";
   // Ignore old amountPaid for validation — payments are supplier-level and
   // re-allocated by syncPurchasePaid after save. Clamping avoids blocking
   // rate/qty edits when the new payable is lower than a prior allocation.
   const amounts = computeAmounts({
     quantityKg: purchase.quantityKg,
-    ratePerKg: data.ratePerKg !== undefined ? data.ratePerKg : purchase.ratePerKg,
+    ratePerKg:
+      data.ratePerKg !== undefined ? data.ratePerKg : purchase.ratePerKg,
     totalAmount: hasTotal ? data.totalAmount : undefined,
-    freightAmount: data.freightAmount !== undefined ? data.freightAmount : purchase.freightAmount,
+    freightAmount:
+      data.freightAmount !== undefined
+        ? data.freightAmount
+        : purchase.freightAmount,
+    discountAmount:
+      data.discountAmount !== undefined
+        ? data.discountAmount
+        : purchase.discountAmount,
+    discountBasis:
+      data.discountBasis !== undefined
+        ? data.discountBasis
+        : purchase.discountBasis || "total",
+    discountPerKg:
+      data.discountPerKg !== undefined
+        ? data.discountPerKg
+        : purchase.discountPerKg || 0,
+    discountPercent: 0,
     amountPaid: 0,
   });
   purchase.ratePerKg = amounts.ratePerKg;
   purchase.totalAmount = amounts.totalAmount;
   purchase.freightAmount = amounts.freightAmount;
-  purchase.amountPaid = Math.min(roundMoney(purchase.amountPaid || 0), amounts.payable);
+  purchase.discountAmount = amounts.discountAmount;
+  purchase.discountBasis = amounts.discountBasis;
+  purchase.discountPerKg = amounts.discountPerKg;
+  purchase.discountPercent = 0;
+  if (data.discountType !== undefined) {
+    purchase.discountType = ["cash", "advance"].includes(data.discountType)
+      ? data.discountType
+      : null;
+  }
+  if (data.discountNotes !== undefined)
+    purchase.discountNotes = String(data.discountNotes).trim();
+  purchase.amountPaid = Math.min(
+    roundMoney(purchase.amountPaid || 0),
+    amounts.payable,
+  );
   purchase.balance = roundMoney(amounts.payable - purchase.amountPaid);
 
   if (data.purchaseDate !== undefined) {
@@ -258,7 +369,10 @@ async function update(id, data) {
 
   await purchase.save();
 
-  const ledger = await LedgerEntry.findOne({ purchase: purchase._id, type: "purchase" });
+  const ledger = await LedgerEntry.findOne({
+    purchase: purchase._id,
+    type: "purchase",
+  });
   if (ledger) {
     ledger.supplier = purchase.supplier;
     ledger.amount = amounts.payable;
@@ -266,7 +380,9 @@ async function update(id, data) {
     ledger.notes = purchase.invoiceNo
       ? `Purchase ${purchase.invoiceNo} (${purchase.materialType})`
       : `Purchase ${purchase.quantityKg} kg ${purchase.materialType} @ ${purchase.ratePerKg}/kg` +
-        (purchase.freightAmount > 0 ? ` + freight ${purchase.freightAmount}` : "");
+        (purchase.freightAmount > 0
+          ? ` + freight ${purchase.freightAmount}`
+          : "");
     await ledger.save();
   }
 
@@ -280,7 +396,10 @@ async function update(id, data) {
     console.error("Inventory movement (purchase update) failed:", e.message);
   }
 
-  return Purchase.findById(purchase._id).populate("supplier", "name nameUr phone isActive");
+  return Purchase.findById(purchase._id).populate(
+    "supplier",
+    "name nameUr phone isActive",
+  );
 }
 
 async function remove(id) {
@@ -304,7 +423,7 @@ async function remove(id) {
  */
 async function aggregateStockForMaterial(materialType) {
   return memo(`purchases:stock:${materialType}`, () =>
-    computeStockForMaterial(materialType)
+    computeStockForMaterial(materialType),
   );
 }
 
@@ -316,21 +435,35 @@ async function computeStockForMaterial(materialType) {
       $group: {
         _id: null,
         totalKg: { $sum: "$quantityKg" },
-        totalSpend: { $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] } },
+        totalSpend: {
+          $sum: {
+            $subtract: [
+              { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] },
+              { $ifNull: ["$discountAmount", 0] },
+            ],
+          },
+        },
         purchaseCount: { $sum: 1 },
         avgRate: { $avg: "$ratePerKg" },
       },
     },
   ]);
-  const row = result[0] || { totalKg: 0, totalSpend: 0, purchaseCount: 0, avgRate: 0 };
+  const row = result[0] || {
+    totalKg: 0,
+    totalSpend: 0,
+    purchaseCount: 0,
+    avgRate: 0,
+  };
   const purchasedKg = Math.round((row.totalKg || 0) * 1000) / 1000;
 
   // Phase A+: production consumes per material type via new/legacy batches.
   let consumedKg = 0;
   if (materialType === "scrap" || materialType === "daig") {
-    consumedKg = Math.round(
-      (await productionService.sumNetConsumedForMaterial(materialType)) * 1000
-    ) / 1000;
+    consumedKg =
+      Math.round(
+        (await productionService.sumNetConsumedForMaterial(materialType)) *
+          1000,
+      ) / 1000;
   }
 
   const availableKg = Math.round((purchasedKg - consumedKg) * 1000) / 1000;
@@ -373,8 +506,11 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
   let partyMeta = null;
 
   if (supplier) {
-    if (!mongoose.isValidObjectId(supplier)) throw httpError("Invalid supplier id", 400);
-    const supplierDoc = await Supplier.findById(supplier).select("name nameUr phone").lean();
+    if (!mongoose.isValidObjectId(supplier))
+      throw httpError("Invalid supplier id", 400);
+    const supplierDoc = await Supplier.findById(supplier)
+      .select("name nameUr phone")
+      .lean();
     if (!supplierDoc) throw httpError("Supplier not found", 404);
     partyMeta = {
       id: String(supplierDoc._id),
@@ -396,98 +532,148 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
     }
   }
 
-  const [purchases, bySupplier, byPartyAgg, summary, byMaterialType] = await Promise.all([
-    Purchase.find(match)
-      .populate("supplier", "name nameUr phone")
-      .sort({ purchaseDate: -1, createdAt: -1 })
-      .lean(),
-    Purchase.aggregate([
-      { $match: match },
-      {
-        $group: {
-          _id: { supplier: "$supplier", materialType: "$materialType" },
-          totalKg: { $sum: "$quantityKg" },
-          totalSpend: { $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] } },
-          purchaseCount: { $sum: 1 },
-          avgRate: { $avg: "$ratePerKg" },
-          minRate: { $min: "$ratePerKg" },
-          maxRate: { $max: "$ratePerKg" },
+  const [purchases, bySupplier, byPartyAgg, summary, byMaterialType] =
+    await Promise.all([
+      Purchase.find(match)
+        .populate("supplier", "name nameUr phone")
+        .sort({ purchaseDate: -1, createdAt: -1 })
+        .lean(),
+      Purchase.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: { supplier: "$supplier", materialType: "$materialType" },
+            totalKg: { $sum: "$quantityKg" },
+            totalSpend: {
+              $sum: {
+                $subtract: [
+                  {
+                    $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }],
+                  },
+                  { $ifNull: ["$discountAmount", 0] },
+                ],
+              },
+            },
+            totalDiscount: { $sum: { $ifNull: ["$discountAmount", 0] } },
+            purchaseCount: { $sum: 1 },
+            avgRate: { $avg: "$ratePerKg" },
+            minRate: { $min: "$ratePerKg" },
+            maxRate: { $max: "$ratePerKg" },
+          },
         },
-      },
-      {
-        $lookup: {
-          from: "suppliers",
-          localField: "_id.supplier",
-          foreignField: "_id",
-          as: "supplier",
+        {
+          $lookup: {
+            from: "suppliers",
+            localField: "_id.supplier",
+            foreignField: "_id",
+            as: "supplier",
+          },
         },
-      },
-      { $unwind: { path: "$supplier", preserveNullAndEmptyArrays: true } },
-      { $sort: { "supplier.name": 1, "_id.materialType": 1 } },
-    ]),
-    Purchase.aggregate([
-      { $match: match },
-      {
-        $group: {
-          _id: "$supplier",
-          totalKg: { $sum: "$quantityKg" },
-          totalSpend: { $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] } },
-          purchaseCount: { $sum: 1 },
-          avgRate: { $avg: "$ratePerKg" },
+        { $unwind: { path: "$supplier", preserveNullAndEmptyArrays: true } },
+        { $sort: { "supplier.name": 1, "_id.materialType": 1 } },
+      ]),
+      Purchase.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: "$supplier",
+            totalKg: { $sum: "$quantityKg" },
+            totalSpend: {
+              $sum: {
+                $subtract: [
+                  {
+                    $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }],
+                  },
+                  { $ifNull: ["$discountAmount", 0] },
+                ],
+              },
+            },
+            totalDiscount: { $sum: { $ifNull: ["$discountAmount", 0] } },
+            purchaseCount: { $sum: 1 },
+            avgRate: { $avg: "$ratePerKg" },
+          },
         },
-      },
-      {
-        $lookup: {
-          from: "suppliers",
-          localField: "_id",
-          foreignField: "_id",
-          as: "supplier",
+        {
+          $lookup: {
+            from: "suppliers",
+            localField: "_id",
+            foreignField: "_id",
+            as: "supplier",
+          },
         },
-      },
-      { $unwind: { path: "$supplier", preserveNullAndEmptyArrays: true } },
-      { $sort: { totalSpend: -1 } },
-    ]),
-    Purchase.aggregate([
-      { $match: match },
-      {
-        $group: {
-          _id: null,
-          totalKg: { $sum: "$quantityKg" },
-          totalSpend: { $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] } },
-          purchaseCount: { $sum: 1 },
-          avgRate: { $avg: "$ratePerKg" },
+        { $unwind: { path: "$supplier", preserveNullAndEmptyArrays: true } },
+        { $sort: { totalSpend: -1 } },
+      ]),
+      Purchase.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: null,
+            totalKg: { $sum: "$quantityKg" },
+            totalSpend: {
+              $sum: {
+                $subtract: [
+                  {
+                    $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }],
+                  },
+                  { $ifNull: ["$discountAmount", 0] },
+                ],
+              },
+            },
+            totalDiscount: { $sum: { $ifNull: ["$discountAmount", 0] } },
+            purchaseCount: { $sum: 1 },
+            avgRate: { $avg: "$ratePerKg" },
+          },
         },
-      },
-    ]),
-    Purchase.aggregate([
-      { $match: match },
-      {
-        $group: {
-          _id: "$materialType",
-          totalKg: { $sum: "$quantityKg" },
-          totalSpend: { $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] } },
-          purchaseCount: { $sum: 1 },
-          avgRate: { $avg: "$ratePerKg" },
+      ]),
+      Purchase.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: "$materialType",
+            totalKg: { $sum: "$quantityKg" },
+            totalSpend: {
+              $sum: {
+                $subtract: [
+                  {
+                    $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }],
+                  },
+                  { $ifNull: ["$discountAmount", 0] },
+                ],
+              },
+            },
+            totalDiscount: { $sum: { $ifNull: ["$discountAmount", 0] } },
+            purchaseCount: { $sum: 1 },
+            avgRate: { $avg: "$ratePerKg" },
+          },
         },
-      },
-    ]),
-  ]);
+      ]),
+    ]);
 
   const records = purchases.map((p) => {
     const supplierObj =
       p.supplier && typeof p.supplier === "object" ? p.supplier : null;
-    const spend = roundMoney((p.totalAmount || 0) + (p.freightAmount || 0));
+    const spend = roundMoney(
+      (p.totalAmount || 0) + (p.freightAmount || 0) - (p.discountAmount || 0),
+    );
     return {
       id: String(p._id),
       date: p.purchaseDate,
       invoiceNo: p.invoiceNo || "—",
-      supplierId: supplierObj?._id ? String(supplierObj._id) : String(p.supplier || ""),
+      supplierId: supplierObj?._id
+        ? String(supplierObj._id)
+        : String(p.supplier || ""),
       supplierName: supplierObj?.name || "Unknown",
       materialType: p.materialType || "scrap",
       quantityKg: p.quantityKg || 0,
       ratePerKg: roundMoney(p.ratePerKg || 0),
       totalAmount: roundMoney(p.totalAmount || 0),
       freightAmount: roundMoney(p.freightAmount || 0),
+      discountAmount: roundMoney(p.discountAmount || 0),
+      discountBasis: p.discountBasis || "total",
+      discountPerKg: roundMoney(p.discountPerKg || 0),
+      discountPercent: roundMoney(p.discountPercent || 0),
+      discountType: p.discountType || null,
       spend,
       amountPaid: roundMoney(p.amountPaid || 0),
       balance: roundMoney(p.balance || 0),
@@ -503,6 +689,7 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
     name: row.supplier?.name || "Unknown",
     totalKg: Math.round(row.totalKg * 1000) / 1000,
     totalSpend: roundMoney(row.totalSpend),
+    totalDiscount: roundMoney(row.totalDiscount),
     purchaseCount: row.purchaseCount,
     avgRate: roundMoney(row.avgRate),
     minRate: roundMoney(row.minRate),
@@ -514,11 +701,18 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
     name: row.supplier?.name || "Unknown",
     totalKg: Math.round(row.totalKg * 1000) / 1000,
     totalSpend: roundMoney(row.totalSpend),
+    totalDiscount: roundMoney(row.totalDiscount),
     purchaseCount: row.purchaseCount,
     avgRate: roundMoney(row.avgRate),
   }));
 
-  const totals = summary[0] || { totalKg: 0, totalSpend: 0, purchaseCount: 0, avgRate: 0 };
+  const totals = summary[0] || {
+    totalKg: 0,
+    totalSpend: 0,
+    totalDiscount: 0,
+    purchaseCount: 0,
+    avgRate: 0,
+  };
   const bestRateSupplier = suppliers.length > 0 ? suppliers[0] : null;
   const paid = await paidInPeriodByMaterial({ dateFrom, dateTo, supplier });
 
@@ -528,6 +722,7 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
     totals: {
       totalKg: Math.round((totals.totalKg || 0) * 1000) / 1000,
       totalSpend: roundMoney(totals.totalSpend || 0),
+      totalDiscount: roundMoney(totals.totalDiscount || 0),
       totalPaid: paid.total,
       paidKg: paid.totalKg,
       purchaseCount: totals.purchaseCount || 0,
@@ -538,11 +733,14 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
     byParty,
     bySupplier: suppliers,
     byMaterialType: ["scrap", "daig"].map((materialType) => {
-      const row = byMaterialType.find((r) => (r._id || "scrap") === materialType);
+      const row = byMaterialType.find(
+        (r) => (r._id || "scrap") === materialType,
+      );
       return {
         materialType,
         totalKg: Math.round((row?.totalKg || 0) * 1000) / 1000,
         totalSpend: roundMoney(row?.totalSpend || 0),
+        totalDiscount: roundMoney(row?.totalDiscount || 0),
         totalPaid: materialType === "daig" ? paid.daig : paid.scrap,
         paidKg: materialType === "daig" ? paid.daigKg : paid.scrapKg,
         purchaseCount: row?.purchaseCount || 0,
@@ -557,7 +755,8 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
   const mongoose = require("mongoose");
   const match = { type: "payment" };
   if (supplier) {
-    if (!mongoose.isValidObjectId(supplier)) throw httpError("Invalid supplier id", 400);
+    if (!mongoose.isValidObjectId(supplier))
+      throw httpError("Invalid supplier id", 400);
     match.supplier = new mongoose.Types.ObjectId(supplier);
   }
   if (dateFrom || dateTo) {
@@ -586,13 +785,17 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
 
   const periodIds = new Set(periodPayments.map((p) => String(p._id)));
   const supplierIds = [
-    ...new Set(periodPayments.map((p) => String(p.supplier || "")).filter(Boolean)),
+    ...new Set(
+      periodPayments.map((p) => String(p.supplier || "")).filter(Boolean),
+    ),
   ];
   const supplierOids = supplierIds.map((id) => new mongoose.Types.ObjectId(id));
 
   const [purchases, ledger] = await Promise.all([
     Purchase.find({ supplier: { $in: supplierOids } })
-      .select("supplier materialType quantityKg totalAmount freightAmount purchaseDate")
+      .select(
+        "supplier materialType quantityKg totalAmount freightAmount discountAmount purchaseDate",
+      )
       .lean(),
     LedgerEntry.find({
       supplier: { $in: supplierOids },
@@ -644,14 +847,17 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
     }
 
     const purchaseById = new Map(
-      supplierPurchases.map((purchase) => [String(purchase._id), purchase])
+      supplierPurchases.map((purchase) => [String(purchase._id), purchase]),
     );
     const allocated = allocateThisMonthFirst(
       [
         ...supplierPurchases.map((purchase) => ({
           id: String(purchase._id),
           date: purchase.purchaseDate,
-          amount: (purchase.totalAmount || 0) + (purchase.freightAmount || 0),
+          amount:
+            (purchase.totalAmount || 0) +
+            (purchase.freightAmount || 0) -
+            (purchase.discountAmount || 0),
           kind: "invoice",
         })),
         ...adjustments.map((entry) => ({
@@ -661,7 +867,7 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
           kind: "adjustment",
         })),
       ],
-      credits
+      credits,
     );
 
     const appliedByPayment = new Map();
@@ -669,7 +875,7 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
       if (!periodIds.has(app.paymentId)) continue;
       appliedByPayment.set(
         app.paymentId,
-        roundMoney((appliedByPayment.get(app.paymentId) || 0) + app.amount)
+        roundMoney((appliedByPayment.get(app.paymentId) || 0) + app.amount),
       );
       const purchase = purchaseById.get(app.chargeId);
       if (!purchase) {
@@ -679,7 +885,10 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
       const mt = purchase.materialType === "daig" ? "daig" : "scrap";
       paid[mt] += app.amount;
       const qty = Number(purchase.quantityKg) || 0;
-      const payable = (purchase.totalAmount || 0) + (purchase.freightAmount || 0);
+      const payable =
+        (purchase.totalAmount || 0) +
+        (purchase.freightAmount || 0) -
+        (purchase.discountAmount || 0);
       if (qty > 0 && payable > 0) {
         paidKg[mt] += qty * (app.amount / payable);
       }
@@ -688,7 +897,8 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
     for (const payment of periodPayments) {
       if (String(payment.supplier || "") !== sid) continue;
       const leftover = roundMoney(
-        (payment.amount || 0) - (appliedByPayment.get(String(payment._id)) || 0)
+        (payment.amount || 0) -
+          (appliedByPayment.get(String(payment._id)) || 0),
       );
       if (leftover > 0.009) paid.other += leftover;
     }

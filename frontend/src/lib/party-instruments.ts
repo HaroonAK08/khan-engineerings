@@ -25,8 +25,19 @@ export function summarizeInstruments(items: CustomerInstrument[]) {
   const cheque = pending.filter((i) => i.kind === "cheque");
   const promise = pending.filter((i) => i.kind === "promise");
   const due = pending.filter((i) => instrumentIsDue(i.dueDate));
+  const transferred = items.filter((i) => i.status === "transferred");
+  const received = items.filter((i) => i.status === "received");
+  const receivedSum = (list: CustomerInstrument[]) =>
+    roundInstrumentMoney(
+      list.reduce((s, i) => s + (i.receivedAmount || i.amount || 0), 0),
+    );
   const sum = (list: CustomerInstrument[]) =>
-    roundInstrumentMoney(list.reduce((s, i) => s + (i.amount || 0), 0));
+    roundInstrumentMoney(
+      list.reduce(
+        (s, i) => s + Math.max(0, (i.amount || 0) - (i.receivedAmount || 0)),
+        0,
+      ),
+    );
   return {
     pending,
     due,
@@ -35,5 +46,10 @@ export function summarizeInstruments(items: CustomerInstrument[]) {
     pendingTotal: sum(pending),
     dueTotal: sum(due),
     dueCount: due.length,
+    transferredTotal: roundInstrumentMoney(
+      transferred.reduce((s, i) => s + (i.amount || 0), 0),
+    ),
+    receivedTotal: receivedSum(received),
+    transferredCount: transferred.length,
   };
 }

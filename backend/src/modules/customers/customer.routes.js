@@ -19,6 +19,15 @@ router.get("/instruments/due", async (req, res, next) => {
   }
 });
 
+router.get("/instruments", async (req, res, next) => {
+  try {
+    const instruments = await customerService.listAllInstruments(req.query);
+    res.json({ instruments });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/:id/ledger", async (req, res, next) => {
   try {
     const result = await customerService.listLedger(req.params.id);
@@ -112,6 +121,18 @@ router.post("/:id/instruments/:instrumentId/receive", async (req, res, next) => 
   }
 });
 
+router.post("/:id/instruments/:instrumentId/transfer", async (req, res, next) => {
+  try {
+    const result = await customerService.transferInstrument(
+      req.params.id,
+      req.params.instrumentId,
+      req.body
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
 router.delete("/:id/instruments/:instrumentId", async (req, res, next) => {
   try {
     const result = await customerService.removeInstrument(

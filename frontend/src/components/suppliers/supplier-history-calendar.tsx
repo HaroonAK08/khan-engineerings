@@ -93,7 +93,9 @@ function entryTime(e: LedgerEntry) {
 }
 
 function payableOf(p: NonNullable<ReturnType<typeof purchaseOf>>) {
-  return roundMoney((p.totalAmount || 0) + (p.freightAmount || 0));
+  return roundMoney(
+    (p.totalAmount || 0) + (p.freightAmount || 0) - (p.discountAmount || 0),
+  );
 }
 
 function formatBaqaya(baqaya: number) {
@@ -124,7 +126,9 @@ function buildKhataRows(entries: LedgerEntry[]): KhataRow[] {
   for (const [, list] of bySupplier) {
     const ordered = list
       .slice()
-      .sort((a, b) => entryTime(a) - entryTime(b) || a._id.localeCompare(b._id));
+      .sort(
+        (a, b) => entryTime(a) - entryTime(b) || a._id.localeCompare(b._id),
+      );
 
     let baqaya = 0;
     for (const e of ordered) {
@@ -155,7 +159,7 @@ export function SupplierHistoryCalendar({
 }: Props) {
   const { t, isUrdu } = useI18n();
   const { isChecked, setCheckedState } = useTallyChecks(
-    `supplier-history:${supplierId || "all"}`
+    `supplier-history:${supplierId || "all"}`,
   );
   const {
     dateFrom,
@@ -177,6 +181,13 @@ export function SupplierHistoryCalendar({
   const [formNote, setFormNote] = useState("");
   const [formQty, setFormQty] = useState("");
   const [formRate, setFormRate] = useState("");
+  const [formDiscount, setFormDiscount] = useState("");
+  const [formDiscountBasis, setFormDiscountBasis] = useState<
+    "total" | "per_kg"
+  >("total");
+  const [formDiscountType, setFormDiscountType] = useState<"cash" | "advance">(
+    "cash",
+  );
   const [formMaterial, setFormMaterial] = useState<"scrap" | "daig">("scrap");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -186,7 +197,9 @@ export function SupplierHistoryCalendar({
   const filteredRows = useMemo(() => {
     let list = allRows;
     if (dateFrom) {
-      list = list.filter((r) => dayKey(new Date(r.entry.entryDate)) >= dateFrom);
+      list = list.filter(
+        (r) => dayKey(new Date(r.entry.entryDate)) >= dateFrom,
+      );
     }
     if (dateTo) {
       list = list.filter((r) => dayKey(new Date(r.entry.entryDate)) <= dateTo);
@@ -197,7 +210,7 @@ export function SupplierHistoryCalendar({
       .sort(
         (a, b) =>
           entryTime(a.entry) - entryTime(b.entry) ||
-          a.entry._id.localeCompare(b.entry._id)
+          a.entry._id.localeCompare(b.entry._id),
       );
   }, [allRows, dateFrom, dateTo]);
 
@@ -222,8 +235,12 @@ export function SupplierHistoryCalendar({
   }, [dateFrom, supplierId, openingBySupplier]);
 
   const totals = useMemo(() => {
-    const totalDebit = roundMoney(filteredRows.reduce((s, r) => s + r.debit, 0));
-    const totalCredit = roundMoney(filteredRows.reduce((s, r) => s + r.credit, 0));
+    const totalDebit = roundMoney(
+      filteredRows.reduce((s, r) => s + r.debit, 0),
+    );
+    const totalCredit = roundMoney(
+      filteredRows.reduce((s, r) => s + r.credit, 0),
+    );
     let closing = 0;
     if (dateFrom) {
       const bySup = new Map<string, KhataRow[]>();
@@ -244,7 +261,9 @@ export function SupplierHistoryCalendar({
       }
       if (supplierId) {
         if (!seen.has(supplierId)) {
-          closing = roundMoney(closing + (openingBySupplier.get(supplierId) ?? 0));
+          closing = roundMoney(
+            closing + (openingBySupplier.get(supplierId) ?? 0),
+          );
         }
       } else {
         for (const [sid, open] of openingBySupplier) {
@@ -281,14 +300,20 @@ export function SupplierHistoryCalendar({
     return out.sort(
       (a, b) =>
         entryTime(a.entry) - entryTime(b.entry) ||
-        a.entry._id.localeCompare(b.entry._id)
+        a.entry._id.localeCompare(b.entry._id),
     );
   }, [filteredRows, dateFrom, openingBySupplier]);
 
   const formTotal = useMemo(() => {
     const qty = Number(formQty);
     const rate = Number(formRate);
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+    if (
+      !Number.isFinite(qty) ||
+      qty <= 0 ||
+      !Number.isFinite(rate) ||
+      rate <= 0
+    )
+      return 0;
     return roundMoney(qty * rate);
   }, [formQty, formRate]);
 
@@ -303,6 +328,12 @@ export function SupplierHistoryCalendar({
 
   function rowDetail(e: LedgerEntry) {
     if (e.type === "payment") {
+      const sourceParty =
+        e.sourceParty && typeof e.sourceParty === "object"
+          ? e.sourceParty.name
+          : "";
+      if (e.method === "cheque" && sourceParty)
+        return `Cheque from ${sourceParty}`;
       return e.notes && !isInternalNote(e.notes)
         ? e.notes
         : t("supplierDetail.khataPayment");
@@ -322,14 +353,27 @@ export function SupplierHistoryCalendar({
     setFormDate(dayKey(new Date(e.entryDate)));
     if (e.type === "payment" || e.type === "adjustment") {
       setFormAmount(
-        String(e.type === "adjustment" ? (e.signedAmount ?? e.amount) : e.amount)
+        String(
+          e.type === "adjustment" ? (e.signedAmount ?? e.amount) : e.amount,
+        ),
       );
       setFormNote(e.notes && !isInternalNote(e.notes) ? e.notes : "");
     } else {
       const p = purchaseOf(e);
       setFormQty(String(p?.quantityKg ?? ""));
       setFormRate(String(p?.ratePerKg ?? ""));
-      setFormMaterial((p?.materialType || "scrap") === "daig" ? "daig" : "scrap");
+      setFormDiscount(
+        String(
+          p?.discountBasis === "per_kg"
+            ? p.discountPerKg || ""
+            : (p?.discountAmount ?? ""),
+        ),
+      );
+      setFormDiscountBasis(p?.discountBasis === "per_kg" ? "per_kg" : "total");
+      setFormDiscountType(p?.discountType === "advance" ? "advance" : "cash");
+      setFormMaterial(
+        (p?.materialType || "scrap") === "daig" ? "daig" : "scrap",
+      );
     }
     setDialogOpen(true);
   }
@@ -367,13 +411,17 @@ export function SupplierHistoryCalendar({
     setSaving(true);
     try {
       if (editing.type === "payment" || editing.type === "adjustment") {
-        await updateLedgerEntry(supplierId || supplierIdOf(editing), editing._id, {
-          amount: Number(formAmount),
-          entryDate: formDate,
-          notes:
-            formNote.trim() ||
-            (editing.type === "adjustment" ? "Previous pending" : "Payment"),
-        });
+        await updateLedgerEntry(
+          supplierId || supplierIdOf(editing),
+          editing._id,
+          {
+            amount: Number(formAmount),
+            entryDate: formDate,
+            notes:
+              formNote.trim() ||
+              (editing.type === "adjustment" ? "Previous pending" : "Payment"),
+          },
+        );
       } else {
         const qty = Math.round(Number(formQty));
         const rate = Number(formRate);
@@ -382,6 +430,13 @@ export function SupplierHistoryCalendar({
           quantityKg: qty,
           ratePerKg: rate,
           totalAmount: roundMoney(qty * rate),
+          discountAmount: Math.max(0, Number(formDiscount) || 0),
+          discountBasis: formDiscountBasis,
+          discountPerKg:
+            formDiscountBasis === "per_kg"
+              ? Math.max(0, Number(formDiscount) || 0)
+              : 0,
+          discountType: Number(formDiscount) > 0 ? formDiscountType : undefined,
           purchaseDate: formDate,
         });
       }
@@ -407,7 +462,10 @@ export function SupplierHistoryCalendar({
     setDeleting(true);
     try {
       if (editing.type === "payment" || editing.type === "adjustment") {
-        await deleteLedgerEntry(supplierId || supplierIdOf(editing), editing._id);
+        await deleteLedgerEntry(
+          supplierId || supplierIdOf(editing),
+          editing._id,
+        );
       } else {
         const purchaseId = purchaseIdOf(editing);
         if (!purchaseId) {
@@ -531,26 +589,32 @@ export function SupplierHistoryCalendar({
       ) : (
         <Card className="overflow-hidden py-0">
           <CardContent className="p-0">
-            <Table className="table-fixed" containerClassName="overflow-x-hidden">
+            <Table className="table-fixed" containerClassName="overflow-x-auto">
               <TableHeader>
                 <TableRow>
                   <TallyHead label={t("common.tally")} />
                   {/* See the note in party-history-calendar.tsx. */}
-                  <TableHead className="w-[10.5rem]">{t("common.date")}</TableHead>
+                  <TableHead className="w-[10.5rem]">
+                    {t("common.date")}
+                  </TableHead>
                   {showSupplierNames ? (
-                    <TableHead className="w-[8rem]">{t("purchases.col.supplier")}</TableHead>
+                    <TableHead className="w-[8rem]">
+                      {t("purchases.col.supplier")}
+                    </TableHead>
                   ) : null}
                   <TableHead>{t("exp.colDetail")}</TableHead>
-                  <TableHead className="w-[8rem] text-end">
+                  <TableHead className="w-[10rem] text-end">
                     {t("supplierDetail.khataDebit")}
                   </TableHead>
-                  <TableHead className="w-[8rem] text-end">
+                  <TableHead className="w-[10rem] text-end">
                     {t("supplierDetail.khataCredit")}
                   </TableHead>
-                  <TableHead className="w-[8rem] text-end">
+                  <TableHead className="w-[10rem] text-end">
                     {t("supplierDetail.khataBaqaya")}
                   </TableHead>
-                  <TableHead className="w-[7.5rem] text-end">{t("exp.actions")}</TableHead>
+                  <TableHead className="w-[9rem] text-end">
+                    {t("exp.actions")}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -568,8 +632,12 @@ export function SupplierHistoryCalendar({
                         {t("statements.opening")}
                       </span>
                     </TableCell>
-                    <TableCell className="text-end text-muted-foreground">—</TableCell>
-                    <TableCell className="text-end text-muted-foreground">—</TableCell>
+                    <TableCell className="text-end text-muted-foreground">
+                      —
+                    </TableCell>
+                    <TableCell className="text-end text-muted-foreground">
+                      —
+                    </TableCell>
                     <TableCell
                       className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(openingBalance) || ""}`}
                     >
@@ -793,6 +861,52 @@ export function SupplierHistoryCalendar({
                     onChange={(e) => setFormDate(e.target.value)}
                     className="h-11"
                   />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label>
+                      Discount{" "}
+                      {formDiscountBasis === "per_kg" ? "per kg" : "amount"}
+                    </Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={formDiscount}
+                      onChange={(e) => {
+                        setFormDiscount(e.target.value);
+                      }}
+                      className="h-11"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label>Discount basis</Label>
+                    <select
+                      className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
+                      value={formDiscountBasis}
+                      onChange={(e) =>
+                        setFormDiscountBasis(
+                          e.target.value as "total" | "per_kg",
+                        )
+                      }
+                    >
+                      <option value="total">Discount on total</option>
+                      <option value="per_kg">Discount per kg</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label>Discount type</Label>
+                  <select
+                    className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
+                    value={formDiscountType}
+                    onChange={(e) =>
+                      setFormDiscountType(e.target.value as "cash" | "advance")
+                    }
+                  >
+                    <option value="cash">Cash payment</option>
+                    <option value="advance">Advance payment</option>
+                  </select>
                 </div>
               </>
             )}

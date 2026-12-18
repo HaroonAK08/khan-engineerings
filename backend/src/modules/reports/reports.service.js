@@ -19,7 +19,15 @@ const expenseService = require("../expenses/expense.service");
 const inventoryService = require("../inventory/inventory.service");
 const financeService = require("../finance/finance.service");
 const mongoose = require("mongoose");
-const { buildExcel, buildExcelMulti, buildPdf, money, fmtDate, sendExcel, sendPdf } = require("./export.util");
+const {
+  buildExcel,
+  buildExcelMulti,
+  buildPdf,
+  money,
+  fmtDate,
+  sendExcel,
+  sendPdf,
+} = require("./export.util");
 const { allocateThisMonthFirst } = require("../../utils/allocate-payments");
 
 function httpError(message, statusCode) {
@@ -62,13 +70,18 @@ function emptySearchResults() {
 
 function batchProductName(batch) {
   const out = (batch.outputs || [])[0];
-  if (out?.product && typeof out.product === "object") return out.product.name || "";
-  if (batch.product && typeof batch.product === "object") return batch.product.name || "";
+  if (out?.product && typeof out.product === "object")
+    return out.product.name || "";
+  if (batch.product && typeof batch.product === "object")
+    return batch.product.name || "";
   return "";
 }
 
 function batchQty(batch) {
-  const fromOutputs = (batch.outputs || []).reduce((sum, row) => sum + (row.quantity || 0), 0);
+  const fromOutputs = (batch.outputs || []).reduce(
+    (sum, row) => sum + (row.quantity || 0),
+    0,
+  );
   return fromOutputs || batch.goodUnits || 0;
 }
 
@@ -85,7 +98,9 @@ async function globalSearch({ q, limit = 8 } = {}) {
       .sort({ name: 1 })
       .limit(lim)
       .lean(),
-    Supplier.find({ $or: [{ name: re }, { nameUr: re }, { phone: re }, { email: re }] })
+    Supplier.find({
+      $or: [{ name: re }, { nameUr: re }, { phone: re }, { email: re }],
+    })
       .sort({ name: 1 })
       .limit(lim)
       .lean(),
@@ -93,51 +108,52 @@ async function globalSearch({ q, limit = 8 } = {}) {
   const customerIds = customers.map((c) => c._id);
   const supplierIds = suppliers.map((s) => s._id);
 
-  const [orders, purchases, batches, products, workers, salesmen, groups] = await Promise.all([
-    Builty.find({
-      $or: [
-        { builtyNo: re },
-        { billNo: re },
-        { notes: re },
-        ...(customerIds.length ? [{ customer: { $in: customerIds } }] : []),
-      ],
-    })
-      .populate("customer", "name")
-      .sort({ builtyDate: -1 })
-      .limit(lim)
-      .lean(),
-    Purchase.find({
-      $or: [
-        { invoiceNo: re },
-        { notes: re },
-        { vehicleNo: re },
-        ...(supplierIds.length ? [{ supplier: { $in: supplierIds } }] : []),
-      ],
-    })
-      .populate("supplier", "name nameUr")
-      .sort({ purchaseDate: -1 })
-      .limit(lim)
-      .lean(),
-    ProductionBatch.find({ $or: [{ batchNo: re }, { notes: re }] })
-      .populate("product", "name sku")
-      .populate("outputs.product", "name sku")
-      .sort({ productionDate: -1 })
-      .limit(lim)
-      .lean(),
-    Product.find({ $or: [{ name: re }, { sku: re }] })
-      .sort({ name: 1 })
-      .limit(lim)
-      .lean(),
-    Worker.find({ $or: [{ name: re }, { nameUr: re }, { job: re }] })
-      .sort({ name: 1 })
-      .limit(lim)
-      .lean(),
-    Salesman.find({ $or: [{ name: re }, { phone: re }] })
-      .sort({ name: 1 })
-      .limit(lim)
-      .lean(),
-    PartyGroup.find({ name: re }).sort({ name: 1 }).limit(lim).lean(),
-  ]);
+  const [orders, purchases, batches, products, workers, salesmen, groups] =
+    await Promise.all([
+      Builty.find({
+        $or: [
+          { builtyNo: re },
+          { billNo: re },
+          { notes: re },
+          ...(customerIds.length ? [{ customer: { $in: customerIds } }] : []),
+        ],
+      })
+        .populate("customer", "name")
+        .sort({ builtyDate: -1 })
+        .limit(lim)
+        .lean(),
+      Purchase.find({
+        $or: [
+          { invoiceNo: re },
+          { notes: re },
+          { vehicleNo: re },
+          ...(supplierIds.length ? [{ supplier: { $in: supplierIds } }] : []),
+        ],
+      })
+        .populate("supplier", "name nameUr")
+        .sort({ purchaseDate: -1 })
+        .limit(lim)
+        .lean(),
+      ProductionBatch.find({ $or: [{ batchNo: re }, { notes: re }] })
+        .populate("product", "name sku")
+        .populate("outputs.product", "name sku")
+        .sort({ productionDate: -1 })
+        .limit(lim)
+        .lean(),
+      Product.find({ $or: [{ name: re }, { sku: re }] })
+        .sort({ name: 1 })
+        .limit(lim)
+        .lean(),
+      Worker.find({ $or: [{ name: re }, { nameUr: re }, { job: re }] })
+        .sort({ name: 1 })
+        .limit(lim)
+        .lean(),
+      Salesman.find({ $or: [{ name: re }, { phone: re }] })
+        .sort({ name: 1 })
+        .limit(lim)
+        .lean(),
+      PartyGroup.find({ name: re }).sort({ name: 1 }).limit(lim).lean(),
+    ]);
 
   return {
     q: term,
@@ -270,7 +286,8 @@ async function customerStatement(customerId, { dateFrom, dateTo } = {}) {
         reference = e.notes || "Builty";
       }
     } else if (e.type === "payment") {
-      reference = e.notes && !isInternalNote(e.notes) ? e.notes : "Party payment";
+      reference =
+        e.notes && !isInternalNote(e.notes) ? e.notes : "Party payment";
     } else if (e.type === "adjustment") {
       reference = e.notes && !isInternalNote(e.notes) ? e.notes : "Adjustment";
     } else {
@@ -393,7 +410,10 @@ async function customersOverviewStatement({ dateFrom, dateTo } = {}) {
 
 async function supplierStatement(supplierId, { dateFrom, dateTo } = {}) {
   const supplier = await supplierService.getById(supplierId);
-  const entries = await ledgerService.listBySupplier(supplierId, { dateFrom, dateTo });
+  const entries = await ledgerService.listBySupplier(supplierId, {
+    dateFrom,
+    dateTo,
+  });
   const chronological = [...entries].reverse();
 
   let openingBalance = 0;
@@ -471,7 +491,9 @@ async function supplierStatement(supplierId, { dateFrom, dateTo } = {}) {
 async function exportSales(query, format, res) {
   const report = await builtyService.getSalesReport(query);
   const drilledParty = Boolean(query.customerId || report.party);
-  const view = ["whole", "party", "group"].includes(query.view) ? query.view : "party";
+  const view = ["whole", "party", "group"].includes(query.view)
+    ? query.view
+    : "party";
   const viewLabel = drilledParty
     ? `Party — ${report.party?.name || "detail"}`
     : view === "whole"
@@ -509,7 +531,14 @@ async function exportSales(query, format, res) {
     money(p.outstanding),
   ]);
 
-  const groupColumns = ["Group", "Parties", "Orders", "Sales", "Paid", "Outstanding"];
+  const groupColumns = [
+    "Group",
+    "Parties",
+    "Orders",
+    "Sales",
+    "Paid",
+    "Outstanding",
+  ];
   const groupRows = (report.byGroup || []).map((g) => [
     g.name,
     g.partyCount,
@@ -519,8 +548,19 @@ async function exportSales(query, format, res) {
     money(g.outstanding),
   ]);
 
-  const recordColumns = ["Builty", "Bill", "Party", "Date", "Total", "Paid", "Balance", "Status"];
-  const recordSource = report.records?.length ? report.records : report.outstanding || [];
+  const recordColumns = [
+    "Builty",
+    "Bill",
+    "Party",
+    "Date",
+    "Total",
+    "Paid",
+    "Balance",
+    "Status",
+  ];
+  const recordSource = report.records?.length
+    ? report.records
+    : report.outstanding || [];
   const recordRows = recordSource.map((o) => [
     o.orderNo,
     o.billNo || "—",
@@ -563,9 +603,17 @@ async function exportSales(query, format, res) {
         rows: recordRows,
       });
     } else if (view === "group") {
-      sections.push({ heading: "Sales by group", columns: groupColumns, rows: groupRows });
+      sections.push({
+        heading: "Sales by group",
+        columns: groupColumns,
+        rows: groupRows,
+      });
     } else if (view === "party") {
-      sections.push({ heading: "Sales by party", columns: partyColumns, rows: partyRows });
+      sections.push({
+        heading: "Sales by party",
+        columns: partyColumns,
+        rows: partyRows,
+      });
     } else {
       sections.push({
         heading: "Overall totals",
@@ -596,7 +644,11 @@ async function exportSales(query, format, res) {
         .map(([k, v]) => `${k}: ${v}`),
       sections,
     });
-    return sendPdf(res, buf, drilledParty ? "sales-party-report.pdf" : "sales-report.pdf");
+    return sendPdf(
+      res,
+      buf,
+      drilledParty ? "sales-party-report.pdf" : "sales-report.pdf",
+    );
   }
   const buf = await buildExcel({
     title,
@@ -617,7 +669,11 @@ async function exportSales(query, format, res) {
           : partyRows,
     meta,
   });
-  return sendExcel(res, buf, drilledParty ? "sales-party-report.xlsx" : "sales-report.xlsx");
+  return sendExcel(
+    res,
+    buf,
+    drilledParty ? "sales-party-report.xlsx" : "sales-report.xlsx",
+  );
 }
 
 async function exportPurchases(query, format, res) {
@@ -639,14 +695,7 @@ async function exportPurchases(query, format, res) {
     money(s.avgRate || 0),
   ]);
 
-  const recordColumns = [
-    "Date",
-    "Supplier",
-    "Material",
-    "Kg",
-    "Rate",
-    "Spend",
-  ];
+  const recordColumns = ["Date", "Supplier", "Material", "Kg", "Rate", "Spend"];
   const recordRows = (report.records || []).map((r) => [
     fmtDate(r.date),
     r.supplierName,
@@ -693,7 +742,11 @@ async function exportPurchases(query, format, res) {
         rows: recordRows,
       });
     } else {
-      sections.push({ heading: "Purchases by supplier", columns: partyColumns, rows: partyRows });
+      sections.push({
+        heading: "Purchases by supplier",
+        columns: partyColumns,
+        rows: partyRows,
+      });
     }
     const buf = await buildPdf({
       title,
@@ -706,7 +759,7 @@ async function exportPurchases(query, format, res) {
     return sendPdf(
       res,
       buf,
-      drilledParty ? "purchases-supplier-report.pdf" : "purchases-report.pdf"
+      drilledParty ? "purchases-supplier-report.pdf" : "purchases-report.pdf",
     );
   }
   const buf = await buildExcel({
@@ -719,7 +772,7 @@ async function exportPurchases(query, format, res) {
   return sendExcel(
     res,
     buf,
-    drilledParty ? "purchases-supplier-report.xlsx" : "purchases-report.xlsx"
+    drilledParty ? "purchases-supplier-report.xlsx" : "purchases-report.xlsx",
   );
 }
 
@@ -728,8 +781,20 @@ async function exportProduction(query, format, res) {
     return exportProductionProduct(query.product, query, format, res);
   }
   const report = await productionService.getReport(query);
-  const hubColumns = ["Product", "Pieces", "Scrap kg", "Avg sell / pc", "Sold price"];
-  const drumColumns = ["Product", "Pieces", "Daig kg", "Avg sell / pc", "Sold price"];
+  const hubColumns = [
+    "Product",
+    "Pieces",
+    "Scrap kg",
+    "Avg sell / pc",
+    "Sold price",
+  ];
+  const drumColumns = [
+    "Product",
+    "Pieces",
+    "Daig kg",
+    "Avg sell / pc",
+    "Sold price",
+  ];
   const toHubRow = (p) => [
     p.name,
     p.goodUnits,
@@ -751,16 +816,26 @@ async function exportProduction(query, format, res) {
     .filter((p) => p.family === "drum")
     .map(toDrumRow);
   const sections = [
-    { heading: "Hub", columns: hubColumns, rows: hubRows.length ? hubRows : [["—", 0, 0, 0, 0]] },
-    { heading: "Drum", columns: drumColumns, rows: drumRows.length ? drumRows : [["—", 0, 0, 0, 0]] },
+    {
+      heading: "Hub",
+      columns: hubColumns,
+      rows: hubRows.length ? hubRows : [["—", 0, 0, 0, 0]],
+    },
+    {
+      heading: "Drum",
+      columns: drumColumns,
+      rows: drumRows.length ? drumRows : [["—", 0, 0, 0, 0]],
+    },
   ];
   const meta = {
     Period: periodLabel(query.dateFrom, query.dateTo),
     Batches: report.totals.batchCount,
     Hub: report.totals.byFamily?.hub ?? 0,
     Drum: report.totals.byFamily?.drum ?? 0,
-    "Scrap used (kg)": report.totals.byMaterial?.scrap ?? report.totals.scrapKg ?? 0,
-    "Daig used (kg)": report.totals.byMaterial?.daig ?? report.totals.daigKg ?? 0,
+    "Scrap used (kg)":
+      report.totals.byMaterial?.scrap ?? report.totals.scrapKg ?? 0,
+    "Daig used (kg)":
+      report.totals.byMaterial?.daig ?? report.totals.daigKg ?? 0,
     "Good units": report.totals.goodUnits,
     "Reject rate": `${report.totals.rejectRate}%`,
     "Sold price": report.totals.soldPrice ?? 0,
@@ -795,7 +870,14 @@ async function exportProductionProduct(productId, query, format, res) {
     d.usedKg,
     d.wasteKg,
   ]);
-  const detailColumns = ["Date", "Pieces", "Used kg", "Waste kg", "Waste %", "Material"];
+  const detailColumns = [
+    "Date",
+    "Pieces",
+    "Used kg",
+    "Waste kg",
+    "Waste %",
+    "Material",
+  ];
   const detailRows = (report.runs || []).map((r) => [
     r.date,
     r.quantity,
@@ -824,7 +906,11 @@ async function exportProductionProduct(productId, query, format, res) {
         { heading: "Run details", columns: detailColumns, rows: detailRows },
       ],
     });
-    return sendPdf(res, buf, `production-${report.product.name.replace(/[^\w.-]+/g, "_")}.pdf`);
+    return sendPdf(
+      res,
+      buf,
+      `production-${report.product.name.replace(/[^\w.-]+/g, "_")}.pdf`,
+    );
   }
   const buf = await buildExcel({
     title,
@@ -833,7 +919,11 @@ async function exportProductionProduct(productId, query, format, res) {
     rows,
     meta,
   });
-  return sendExcel(res, buf, `production-${report.product.name.replace(/[^\w.-]+/g, "_")}.xlsx`);
+  return sendExcel(
+    res,
+    buf,
+    `production-${report.product.name.replace(/[^\w.-]+/g, "_")}.xlsx`,
+  );
 }
 
 async function exportExpenses(query, format, res) {
@@ -860,7 +950,13 @@ async function exportExpenses(query, format, res) {
     });
     return sendPdf(res, buf, "expenses-report.pdf");
   }
-  const buf = await buildExcel({ title, sheetName: "Expenses", columns, rows, meta });
+  const buf = await buildExcel({
+    title,
+    sheetName: "Expenses",
+    columns,
+    rows,
+    meta,
+  });
   return sendExcel(res, buf, "expenses-report.xlsx");
 }
 
@@ -911,7 +1007,11 @@ async function exportInventory(query, format, res) {
   const title = "Inventory report";
   const sections = [
     { heading: "Stock summary", columns: ["Item", "Value"], rows: summaryRows },
-    { heading: "Finished goods", columns: ["Product", "Type", "Qty"], rows: finishedRows },
+    {
+      heading: "Finished goods",
+      columns: ["Product", "Type", "Qty"],
+      rows: finishedRows,
+    },
   ];
   if (format === "pdf") {
     const buf = await buildPdf({
@@ -935,8 +1035,16 @@ async function exportFinance(query, format, res) {
   const overview = await financeService.getOverview(query);
   const columns = ["Line", "Amount"];
   const rows = [
-    ["Sales (invoiced)", money(overview.profitAndLoss.salesGross ?? overview.profitAndLoss.revenue)],
-    ["Claim credits / sales returns", money(overview.profitAndLoss.salesReturns || 0)],
+    [
+      "Sales (invoiced)",
+      money(
+        overview.profitAndLoss.salesGross ?? overview.profitAndLoss.revenue,
+      ),
+    ],
+    [
+      "Claim credits / sales returns",
+      money(overview.profitAndLoss.salesReturns || 0),
+    ],
     ["Revenue", money(overview.profitAndLoss.revenue)],
     ["COGS", money(overview.profitAndLoss.cogs)],
     ["Gross profit", money(overview.profitAndLoss.grossProfit)],
@@ -949,7 +1057,7 @@ async function exportFinance(query, format, res) {
   const meta = {
     Period: periodLabel(
       overview.period.from?.toISOString?.()?.slice(0, 10) || query.dateFrom,
-      overview.period.to?.toISOString?.()?.slice(0, 10) || query.dateTo
+      overview.period.to?.toISOString?.()?.slice(0, 10) || query.dateTo,
     ),
   };
   const title = "Finance P&L report";
@@ -963,7 +1071,13 @@ async function exportFinance(query, format, res) {
     });
     return sendPdf(res, buf, "finance-report.pdf");
   }
-  const buf = await buildExcel({ title, sheetName: "PnL", columns, rows, meta });
+  const buf = await buildExcel({
+    title,
+    sheetName: "PnL",
+    columns,
+    rows,
+    meta,
+  });
   return sendExcel(res, buf, "finance-report.xlsx");
 }
 
@@ -972,7 +1086,16 @@ async function exportStatement(type, id, query, format, res) {
     type === "customer"
       ? await customerStatement(id, query)
       : await supplierStatement(id, query);
-  const columns = ["Date", "Type", "Builty", "Bill No.", "Reference", "Debit", "Credit", "Balance"];
+  const columns = [
+    "Date",
+    "Type",
+    "Builty",
+    "Bill No.",
+    "Reference",
+    "Debit",
+    "Credit",
+    "Balance",
+  ];
   const rows = [];
 
   if (statement.openingBalance !== 0 || query.dateFrom) {
@@ -1006,7 +1129,10 @@ async function exportStatement(type, id, query, format, res) {
 
   if (statement.lines.length > 0) {
     const totalDebit = statement.lines.reduce((s, l) => s + (l.debit || 0), 0);
-    const totalCredit = statement.lines.reduce((s, l) => s + (l.credit || 0), 0);
+    const totalCredit = statement.lines.reduce(
+      (s, l) => s + (l.credit || 0),
+      0,
+    );
     rows.push({
       bold: true,
       cells: [
@@ -1040,7 +1166,13 @@ async function exportStatement(type, id, query, format, res) {
     });
     return sendPdf(res, buf, `${filename}.pdf`);
   }
-  const buf = await buildExcel({ title, sheetName: "Statement", columns, rows, meta });
+  const buf = await buildExcel({
+    title,
+    sheetName: "Statement",
+    columns,
+    rows,
+    meta,
+  });
   return sendExcel(res, buf, `${filename}.xlsx`);
 }
 
@@ -1084,7 +1216,13 @@ async function exportGroupStatement(groupId, query, format, res) {
     });
     return sendPdf(res, buf, `${filename}.pdf`);
   }
-  const buf = await buildExcel({ title, sheetName: "Group", columns, rows, meta });
+  const buf = await buildExcel({
+    title,
+    sheetName: "Group",
+    columns,
+    rows,
+    meta,
+  });
   return sendExcel(res, buf, `${filename}.xlsx`);
 }
 
@@ -1171,22 +1309,23 @@ function inDateRange(date, dateFrom, dateTo) {
 }
 
 async function loadReceivablesLedgerData() {
-  const [builties, adjustments, payments, creditAdjustments, allGroups] = await Promise.all([
-    Builty.find({})
-      .populate("customer", "name phone group")
-      .populate({ path: "items.product", select: "name sku weightKg" })
-      .sort({ builtyDate: 1, createdAt: 1 })
-      .lean(),
-    CustomerLedgerEntry.find({ type: "adjustment", signedAmount: { $gt: 0 } })
-      .populate("customer", "name phone group")
-      .sort({ entryDate: 1, createdAt: 1 })
-      .lean(),
-    CustomerPayment.find({}).select("customer amount paymentDate").lean(),
-    CustomerLedgerEntry.find({ type: "adjustment", signedAmount: { $lt: 0 } })
-      .select("customer signedAmount entryDate")
-      .lean(),
-    PartyGroup.find({}).select("name").lean(),
-  ]);
+  const [builties, adjustments, payments, creditAdjustments, allGroups] =
+    await Promise.all([
+      Builty.find({})
+        .populate("customer", "name phone group")
+        .populate({ path: "items.product", select: "name sku weightKg" })
+        .sort({ builtyDate: 1, createdAt: 1 })
+        .lean(),
+      CustomerLedgerEntry.find({ type: "adjustment", signedAmount: { $gt: 0 } })
+        .populate("customer", "name phone group")
+        .sort({ entryDate: 1, createdAt: 1 })
+        .lean(),
+      CustomerPayment.find({}).select("customer amount paymentDate").lean(),
+      CustomerLedgerEntry.find({ type: "adjustment", signedAmount: { $lt: 0 } })
+        .select("customer signedAmount entryDate")
+        .lean(),
+      PartyGroup.find({}).select("name").lean(),
+    ]);
   return {
     builties,
     adjustments,
@@ -1198,10 +1337,18 @@ async function loadReceivablesLedgerData() {
 
 function buildReceivablesReportFromData(
   data,
-  { dateFrom, dateTo, asOfDate, allowedCustomerIds = null, groupMeta = null, partyMeta = null } = {}
+  {
+    dateFrom,
+    dateTo,
+    asOfDate,
+    allowedCustomerIds = null,
+    groupMeta = null,
+    partyMeta = null,
+  } = {},
 ) {
   const asOf = asOfDate ? String(asOfDate).slice(0, 10) : null;
-  const { builties, adjustments, payments, creditAdjustments, groupNameMap } = data;
+  const { builties, adjustments, payments, creditAdjustments, groupNameMap } =
+    data;
 
   const paymentsByCustomer = new Map();
   for (const p of payments) {
@@ -1312,7 +1459,7 @@ function buildReceivablesReportFromData(
     ];
     const allocated = allocateThisMonthFirst(
       charges,
-      paymentsByCustomer.get(party.id) || []
+      paymentsByCustomer.get(party.id) || [],
     );
     const byId = new Map(allocated.map((c) => [c.id, c]));
 
@@ -1342,7 +1489,9 @@ function buildReceivablesReportFromData(
     }
   }
 
-  records.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  records.sort(
+    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+  );
 
   const byPartyMap = new Map();
   for (const r of records) {
@@ -1362,7 +1511,9 @@ function buildReceivablesReportFromData(
       });
     }
   }
-  const byParty = [...byPartyMap.values()].sort((a, b) => b.balance - a.balance);
+  const byParty = [...byPartyMap.values()].sort(
+    (a, b) => b.balance - a.balance,
+  );
 
   const byGroupMap = new Map();
   for (const p of byParty) {
@@ -1382,8 +1533,12 @@ function buildReceivablesReportFromData(
       });
     }
   }
-  const byGroup = [...byGroupMap.values()].sort((a, b) => b.balance - a.balance);
-  const totalReceivable = roundMoney(records.reduce((s, r) => s + r.balance, 0));
+  const byGroup = [...byGroupMap.values()].sort(
+    (a, b) => b.balance - a.balance,
+  );
+  const totalReceivable = roundMoney(
+    records.reduce((s, r) => s + r.balance, 0),
+  );
 
   return {
     period: { from: dateFrom || null, to: dateTo || null },
@@ -1406,7 +1561,13 @@ function buildReceivablesReportFromData(
  * then older, then previous pending). With no dates = full outstanding (khata).
  * With a date range = unpaid builties / pending in that period only.
  */
-async function getReceivablesReport({ dateFrom, dateTo, groupId, customerId, asOfDate } = {}) {
+async function getReceivablesReport({
+  dateFrom,
+  dateTo,
+  groupId,
+  customerId,
+  asOfDate,
+} = {}) {
   let allowedCustomerIds = null;
   let groupMeta = null;
   let partyMeta = null;
@@ -1423,13 +1584,18 @@ async function getReceivablesReport({ dateFrom, dateTo, groupId, customerId, asO
     const group = await PartyGroup.findById(groupId).lean();
     if (!group) throw httpError("Party group not found", 404);
     groupMeta = { id: String(group._id), name: group.name };
-    const members = await Customer.find({ group: group._id }).select("_id").lean();
+    const members = await Customer.find({ group: group._id })
+      .select("_id")
+      .lean();
     allowedCustomerIds = new Set(members.map((m) => String(m._id)));
   }
 
   if (customerId) {
-    if (!mongoose.isValidObjectId(customerId)) throw httpError("Invalid party", 400);
-    const customer = await Customer.findById(customerId).select("name phone").lean();
+    if (!mongoose.isValidObjectId(customerId))
+      throw httpError("Invalid party", 400);
+    const customer = await Customer.findById(customerId)
+      .select("name phone")
+      .lean();
     if (!customer) throw httpError("Party not found", 404);
     partyMeta = { id: String(customer._id), name: customer.name };
     const id = String(customer._id);
@@ -1499,7 +1665,10 @@ async function getMonthlyReceivablesReport({ date, year, groupId } = {}) {
 
   const mode = groupId ? "party" : "group";
   const groupNameById = new Map(
-    (report.byGroup || []).map((g) => [g.groupId || "__ungrouped__", g.name || "Ungrouped"])
+    (report.byGroup || []).map((g) => [
+      g.groupId || "__ungrouped__",
+      g.name || "Ungrouped",
+    ]),
   );
 
   const rowsMap = new Map();
@@ -1537,7 +1706,9 @@ async function getMonthlyReceivablesReport({ date, year, groupId } = {}) {
   let grandTotal = 0;
   for (const row of rows) {
     for (const m of months) {
-      monthTotals[m.key] = roundMoney((monthTotals[m.key] || 0) + (row.months[m.key] || 0));
+      monthTotals[m.key] = roundMoney(
+        (monthTotals[m.key] || 0) + (row.months[m.key] || 0),
+      );
     }
     grandTotal = roundMoney(grandTotal + row.total);
   }
@@ -1572,17 +1743,38 @@ async function getCashBalanceAsOf(asOfIso) {
   const LedgerEntry = require("../ledger/ledger.model");
   const FinanceEntry = require("../finance/finance.model");
   const BatchExpense = require("../expenses/expense.model");
-  const [paymentsIn, incomeIn, supplierOut, mfgOut, otherOut] = await Promise.all([
-    sumAmountAsOf(CustomerPayment, { paymentDate: { $lte: end } }, "amount"),
-    sumAmountAsOf(FinanceEntry, { type: "income", entryDate: { $lte: end } }, "amount"),
-    sumAmountAsOf(LedgerEntry, { type: "payment", entryDate: { $lte: end } }, "amount"),
-    sumAmountAsOf(BatchExpense, { expenseDate: { $lte: end } }, "amount"),
-    sumAmountAsOf(FinanceEntry, { type: "expense", entryDate: { $lte: end } }, "amount"),
-  ]);
+  const [paymentsIn, incomeIn, supplierOut, mfgOut, otherOut] =
+    await Promise.all([
+      sumAmountAsOf(CustomerPayment, { paymentDate: { $lte: end } }, "amount"),
+      sumAmountAsOf(
+        FinanceEntry,
+        { type: "income", entryDate: { $lte: end } },
+        "amount",
+      ),
+      sumAmountAsOf(
+        LedgerEntry,
+        {
+          type: "payment",
+          method: { $ne: "cheque" },
+          entryDate: { $lte: end },
+        },
+        "amount",
+      ),
+      sumAmountAsOf(BatchExpense, { expenseDate: { $lte: end } }, "amount"),
+      sumAmountAsOf(
+        FinanceEntry,
+        { type: "expense", entryDate: { $lte: end } },
+        "amount",
+      ),
+    ]);
   return roundMoney(paymentsIn + incomeIn - supplierOut - mfgOut - otherOut);
 }
 
-function snapshotAsOfForMonth(y, monthIndex0, { single, dayOfMonth, fromStr, toStr, todayIso }) {
+function snapshotAsOfForMonth(
+  y,
+  monthIndex0,
+  { single, dayOfMonth, fromStr, toStr, todayIso },
+) {
   if (single) {
     const asOf = isoDateOnMonthDay(y, monthIndex0, dayOfMonth);
     // Future cutoffs (e.g. Nov/Dec when today is Oct) stay blank — not confirmed yet.
@@ -1616,7 +1808,9 @@ async function getYearlyCalendarReport({
   dateTo,
   family,
 } = {}) {
-  const view = ["party", "group", "supplier", "inventory", "cash"].includes(String(mode))
+  const view = ["party", "group", "supplier", "inventory", "cash"].includes(
+    String(mode),
+  )
     ? String(mode)
     : "party";
   const single = String(dateMode || "range") === "single";
@@ -1651,7 +1845,8 @@ async function getYearlyCalendarReport({
     start.setHours(0, 0, 0, 0);
     const end = dateTo ? parseDate(dateTo, "dateTo") : bounds.end;
     end.setHours(23, 59, 59, 999);
-    const clippedStart = start.getTime() < bounds.start.getTime() ? bounds.start : start;
+    const clippedStart =
+      start.getTime() < bounds.start.getTime() ? bounds.start : start;
     const clippedEnd = end.getTime() > bounds.end.getTime() ? bounds.end : end;
     if (clippedStart.getTime() > clippedEnd.getTime()) {
       throw httpError("dateFrom must be before dateTo", 400);
@@ -1716,7 +1911,8 @@ async function getYearlyCalendarReport({
   function finishSnapshotRows(amountKind) {
     const focusKey = focusMonthKey();
     const rows = [...rowsMap.values()].sort(
-      (a, b) => Number(b.months[focusKey] || 0) - Number(a.months[focusKey] || 0)
+      (a, b) =>
+        Number(b.months[focusKey] || 0) - Number(a.months[focusKey] || 0),
     );
     const monthTotals = emptyMonthMap();
     let focusGrand = 0;
@@ -1725,7 +1921,7 @@ async function getYearlyCalendarReport({
       focusGrand = roundMoney(focusGrand + row.total);
       for (const m of months) {
         monthTotals[m.key] = roundMoney(
-          (monthTotals[m.key] || 0) + (Number(row.months[m.key]) || 0)
+          (monthTotals[m.key] || 0) + (Number(row.months[m.key]) || 0),
         );
       }
     }
@@ -1781,14 +1977,14 @@ async function getYearlyCalendarReport({
           "Scrap",
           monthKey,
           raw.scrapKg ?? raw.byMaterial?.scrap?.availableKg ?? 0,
-          "kg"
+          "kg",
         );
         setSnapshot(
           "daig",
           "Daig",
           monthKey,
           raw.daigKg ?? raw.byMaterial?.daig?.availableKg ?? 0,
-          "kg"
+          "kg",
         );
         setSnapshot("hub", "Hub", monthKey, finished.hubUnits ?? 0, "pcs");
         setSnapshot("drum", "Drum", monthKey, finished.drumUnits ?? 0, "pcs");
@@ -1906,7 +2102,14 @@ async function getYearlyCalendarReport({
         if (!asOf) continue;
         const monthKey = months[i].key;
         for (const info of buildSupplierBalancesAsOf(payData, asOf)) {
-          setSnapshot(info.id, info.name, monthKey, info.bal, "money", info.href);
+          setSnapshot(
+            info.id,
+            info.name,
+            monthKey,
+            info.bal,
+            "money",
+            info.href,
+          );
         }
       }
       return finishSnapshotRows("payable");
@@ -1938,8 +2141,12 @@ async function getYearlyCalendarReport({
         } else {
           const id = r.groupId || "__ungrouped__";
           const prev = byRow.get(id) || {
-            name: groupNameById.get(r.groupId) || (r.groupId ? "—" : "Ungrouped"),
-            href: id && id !== "__ungrouped__" ? `/dashboard/party/groups/${id}` : "",
+            name:
+              groupNameById.get(r.groupId) || (r.groupId ? "—" : "Ungrouped"),
+            href:
+              id && id !== "__ungrouped__"
+                ? `/dashboard/party/groups/${id}`
+                : "",
             bal: 0,
           };
           prev.bal = roundMoney(prev.bal + balance);
@@ -1952,14 +2159,17 @@ async function getYearlyCalendarReport({
     }
     return finishSnapshotRows("receivable");
   } else if (view === "supplier") {
-    const payables = await getPayablesReport({ dateFrom: fromStr, dateTo: toStr });
+    const payables = await getPayablesReport({
+      dateFrom: fromStr,
+      dateTo: toStr,
+    });
     for (const r of payables.records || []) {
       addAmount(
         r.partyId || r.partyName || "unknown",
         r.partyName || "—",
         monthKeyFromDate(r.date),
         r.balance,
-        r.href
+        r.href,
       );
     }
   } else {
@@ -1972,7 +2182,7 @@ async function getYearlyCalendarReport({
       (receivables.byGroup || []).map((g) => [
         g.groupId || "__ungrouped__",
         g.name || "Ungrouped",
-      ])
+      ]),
     );
     for (const r of receivables.records || []) {
       const balance = roundMoney(r.balance || 0);
@@ -1984,7 +2194,7 @@ async function getYearlyCalendarReport({
           r.partyName || "—",
           mk,
           balance,
-          r.partyId ? `/dashboard/party/customers/${r.partyId}` : ""
+          r.partyId ? `/dashboard/party/customers/${r.partyId}` : "",
         );
       } else {
         const rowId = r.groupId || "__ungrouped__";
@@ -1993,7 +2203,9 @@ async function getYearlyCalendarReport({
           groupNameById.get(rowId) || (r.groupId ? "—" : "Ungrouped"),
           mk,
           balance,
-          rowId && rowId !== "__ungrouped__" ? `/dashboard/party/groups/${rowId}` : ""
+          rowId && rowId !== "__ungrouped__"
+            ? `/dashboard/party/groups/${rowId}`
+            : "",
         );
       }
     }
@@ -2004,7 +2216,9 @@ async function getYearlyCalendarReport({
   let grandTotal = 0;
   for (const row of rows) {
     for (const m of months) {
-      monthTotals[m.key] = roundMoney((monthTotals[m.key] || 0) + (row.months[m.key] || 0));
+      monthTotals[m.key] = roundMoney(
+        (monthTotals[m.key] || 0) + (row.months[m.key] || 0),
+      );
     }
     grandTotal = roundMoney(grandTotal + row.total);
   }
@@ -2032,7 +2246,12 @@ async function getYearlyCalendarReport({
  * Cash/bank received from parties in a period — from CustomerPayment.
  * Supports party-wise and group-wise rollups.
  */
-async function getReceivedReport({ dateFrom, dateTo, groupId, customerId } = {}) {
+async function getReceivedReport({
+  dateFrom,
+  dateTo,
+  groupId,
+  customerId,
+} = {}) {
   const PartyGroup = require("../party-groups/party-group.model");
   let allowedCustomerIds = null;
   let groupMeta = null;
@@ -2050,13 +2269,18 @@ async function getReceivedReport({ dateFrom, dateTo, groupId, customerId } = {})
     const group = await PartyGroup.findById(groupId).lean();
     if (!group) throw httpError("Party group not found", 404);
     groupMeta = { id: String(group._id), name: group.name };
-    const members = await Customer.find({ group: group._id }).select("_id").lean();
+    const members = await Customer.find({ group: group._id })
+      .select("_id")
+      .lean();
     allowedCustomerIds = new Set(members.map((m) => String(m._id)));
   }
 
   if (customerId) {
-    if (!mongoose.isValidObjectId(customerId)) throw httpError("Invalid party", 400);
-    const customer = await Customer.findById(customerId).select("name phone").lean();
+    if (!mongoose.isValidObjectId(customerId))
+      throw httpError("Invalid party", 400);
+    const customer = await Customer.findById(customerId)
+      .select("name phone")
+      .lean();
     if (!customer) throw httpError("Party not found", 404);
     partyMeta = { id: String(customer._id), name: customer.name };
     const id = String(customer._id);
@@ -2086,7 +2310,8 @@ async function getReceivedReport({ dateFrom, dateTo, groupId, customerId } = {})
   const groupNameMap = new Map(allGroups.map((g) => [String(g._id), g.name]));
 
   const records = payments.map((p) => {
-    const cust = p.customer && typeof p.customer === "object" ? p.customer : null;
+    const cust =
+      p.customer && typeof p.customer === "object" ? p.customer : null;
     const partyId = cust ? String(cust._id) : String(p.customer || "");
     const groupIdVal =
       cust && cust.group ? String(cust.group._id || cust.group || "") : "";
@@ -2188,8 +2413,11 @@ async function getPaidReport({ dateFrom, dateTo, supplierId } = {}) {
   };
 
   if (supplierId) {
-    if (!mongoose.isValidObjectId(supplierId)) throw httpError("Invalid supplier", 400);
-    const supplier = await Supplier.findById(supplierId).select("name phone").lean();
+    if (!mongoose.isValidObjectId(supplierId))
+      throw httpError("Invalid supplier", 400);
+    const supplier = await Supplier.findById(supplierId)
+      .select("name phone")
+      .lean();
     if (!supplier) throw httpError("Supplier not found", 404);
     partyMeta = { id: String(supplier._id), name: supplier.name };
     filter.supplier = supplier._id;
@@ -2211,9 +2439,10 @@ async function getPaidReport({ dateFrom, dateTo, supplierId } = {}) {
           }
         : { id: String(p.supplier || ""), name: "—", phone: "" };
     const invoiceNo =
-      p.purchase && typeof p.purchase === "object" ? p.purchase.invoiceNo || "" : "";
-    const reference =
-      (p.notes && String(p.notes).trim()) || invoiceNo || "—";
+      p.purchase && typeof p.purchase === "object"
+        ? p.purchase.invoiceNo || ""
+        : "";
+    const reference = (p.notes && String(p.notes).trim()) || invoiceNo || "—";
     return {
       id: String(p._id),
       type: "payment",
@@ -2224,7 +2453,9 @@ async function getPaidReport({ dateFrom, dateTo, supplierId } = {}) {
       partyName: supplier.name,
       partyPhone: supplier.phone,
       amount: roundMoney(p.amount),
-      href: supplier.id ? `/dashboard/suppliers/${supplier.id}` : "/dashboard/suppliers",
+      href: supplier.id
+        ? `/dashboard/suppliers/${supplier.id}`
+        : "/dashboard/suppliers",
     };
   });
 
@@ -2266,12 +2497,16 @@ async function getPaidReport({ dateFrom, dateTo, supplierId } = {}) {
           recordCount: 0,
         });
       }
-    })
+    }),
   );
 
-  const bySupplier = [...bySupplierMap.values()].sort((a, b) => b.amount - a.amount);
+  const bySupplier = [...bySupplierMap.values()].sort(
+    (a, b) => b.amount - a.amount,
+  );
   const totalPaid = roundMoney(records.reduce((s, r) => s + r.amount, 0));
-  const totalLeft = roundMoney(bySupplier.reduce((s, r) => s + Math.max(0, r.balance || 0), 0));
+  const totalLeft = roundMoney(
+    bySupplier.reduce((s, r) => s + Math.max(0, r.balance || 0), 0),
+  );
 
   return {
     period: { from: dateFrom || null, to: dateTo || null },
@@ -2300,7 +2535,7 @@ async function loadPayablesLedgerData() {
     Supplier.find({}).select("name phone").lean(),
   ]);
   const supplierNameById = new Map(
-    suppliers.map((s) => [String(s._id), s.name || "—"])
+    suppliers.map((s) => [String(s._id), s.name || "—"]),
   );
   return { purchases, ledger, supplierNameById };
 }
@@ -2336,7 +2571,8 @@ function buildSupplierBalancesAsOf(data, asOfIso) {
     row.charges.push({
       id: String(p._id),
       date: p.purchaseDate,
-      amount: (p.totalAmount || 0) + (p.freightAmount || 0),
+      amount:
+        (p.totalAmount || 0) + (p.freightAmount || 0) - (p.discountAmount || 0),
       kind: "invoice",
     });
   }
@@ -2407,7 +2643,9 @@ async function getPayablesReport({ dateFrom, dateTo } = {}) {
             phone: p.supplier.phone || "",
           }
         : { id: String(p.supplier || ""), name: "—", phone: "" };
-    const payable = roundMoney((p.totalAmount || 0) + (p.freightAmount || 0));
+    const payable = roundMoney(
+      (p.totalAmount || 0) + (p.freightAmount || 0) - (p.discountAmount || 0),
+    );
     return {
       id: String(p._id),
       type: "purchase",
@@ -2417,10 +2655,13 @@ async function getPayablesReport({ dateFrom, dateTo } = {}) {
       partyName: supplier.name,
       partyPhone: supplier.phone,
       materialType: p.materialType || "scrap",
+      discountAmount: roundMoney(p.discountAmount || 0),
       totalAmount: payable,
       amountPaid: roundMoney(p.amountPaid),
       balance: roundMoney(p.balance),
-      href: supplier.id ? `/dashboard/suppliers/${supplier.id}` : "/dashboard/suppliers",
+      href: supplier.id
+        ? `/dashboard/suppliers/${supplier.id}`
+        : "/dashboard/suppliers",
     };
   });
 
@@ -2441,7 +2682,9 @@ async function getPayablesReport({ dateFrom, dateTo } = {}) {
       });
     }
   }
-  const bySupplier = [...bySupplierMap.values()].sort((a, b) => b.balance - a.balance);
+  const bySupplier = [...bySupplierMap.values()].sort(
+    (a, b) => b.balance - a.balance,
+  );
   const totalPayable = roundMoney(records.reduce((s, r) => s + r.balance, 0));
 
   return {
@@ -2504,11 +2747,16 @@ function formatMoneyPlain(n) {
 
 function formatBuiltyItemLine(line) {
   const name =
-    line.product && typeof line.product === "object" ? line.product.name : "Item";
+    line.product && typeof line.product === "object"
+      ? line.product.name
+      : "Item";
   const qty = Number(line.quantity) || 0;
   const productWeight =
-    line.product && typeof line.product === "object" ? Number(line.product.weightKg) || 0 : 0;
-  const weight = Number(line.weightKg) > 0 ? Number(line.weightKg) : productWeight;
+    line.product && typeof line.product === "object"
+      ? Number(line.product.weightKg) || 0
+      : 0;
+  const weight =
+    Number(line.weightKg) > 0 ? Number(line.weightKg) : productWeight;
   let unit = Number(line.unitPrice) || 0;
   const total = Number(line.lineTotal) || 0;
   if (unit <= 0 && qty > 0 && total > 0) unit = total / qty;
@@ -2524,7 +2772,9 @@ function builtyProductLines(b) {
   const lines = (Array.isArray(b.items) ? b.items : [])
     .map((line) => {
       const name =
-        line.product && typeof line.product === "object" ? line.product.name : "Item";
+        line.product && typeof line.product === "object"
+          ? line.product.name
+          : "Item";
       const qty = Number(line.quantity) || 0;
       let unit = Number(line.unitPrice) || 0;
       const total = Number(line.lineTotal) || 0;
@@ -2551,10 +2801,16 @@ function builtyProductLines(b) {
 
 async function exportReceivables(query, format, res) {
   const report = await getReceivablesReport(query);
-  const view = ["whole", "party", "group"].includes(query.view) ? query.view : "party";
+  const view = ["whole", "party", "group"].includes(query.view)
+    ? query.view
+    : "party";
   const period = periodLabel(query.dateFrom, query.dateTo);
   const viewLabel =
-    view === "whole" ? "Overall" : view === "group" ? "Group wise" : "Party wise";
+    view === "whole"
+      ? "Overall"
+      : view === "group"
+        ? "Group wise"
+        : "Party wise";
   const meta = {
     Period: period,
     Overall: !query.dateFrom && !query.dateTo ? "All" : period,
@@ -2612,7 +2868,15 @@ async function exportReceivables(query, format, res) {
     "Balance",
   ];
   const recordColWidths = [0.11, 0.12, 0.16, 0.19, 0.14, 0.14, 0.14];
-  const recordColAlign = ["left", "left", "left", "left", "right", "right", "right"];
+  const recordColAlign = [
+    "left",
+    "left",
+    "left",
+    "left",
+    "right",
+    "right",
+    "right",
+  ];
   const recordRows = (report.records || []).map((r) => [
     fmtDate(r.date),
     r.type === "previous_pending" ? "Previous pending" : "Builty",
@@ -2646,7 +2910,7 @@ async function exportReceivables(query, format, res) {
         money(line.lineTotal),
       ]);
       const productsTotal = roundMoney(
-        lines.reduce((sum, line) => sum + (Number(line.lineTotal) || 0), 0)
+        lines.reduce((sum, line) => sum + (Number(line.lineTotal) || 0), 0),
       );
       rows.push({
         bold: true,
@@ -2766,12 +3030,20 @@ async function exportReceivables(query, format, res) {
                   ["Records", report.totals.recordCount],
                 ],
               },
-              { heading: "All records", columns: recordColumns, rows: recordRows },
+              {
+                heading: "All records",
+                columns: recordColumns,
+                rows: recordRows,
+              },
               ...excelProductSections,
             ]
           : [
               { heading: "By party", columns: partyColumns, rows: partyRows },
-              { heading: "All records", columns: recordColumns, rows: recordRows },
+              {
+                heading: "All records",
+                columns: recordColumns,
+                rows: recordRows,
+              },
               ...excelProductSections,
             ],
   });
@@ -2786,11 +3058,7 @@ async function exportMonthlyReceivables(query, format, res) {
     ? `Monthly receivables — ${report.group.name} (${year})`
     : `Monthly receivables — all groups (${year})`;
   const columns = [rowLabel, ...report.months.map((m) => m.label), "Total"];
-  const colWidths = [
-    0.16,
-    ...report.months.map(() => 0.06),
-    0.12,
-  ];
+  const colWidths = [0.16, ...report.months.map(() => 0.06), 0.12];
   const colAlign = ["left", ...report.months.map(() => "right"), "right"];
   const rows = (report.rows || []).map((r) => [
     r.name,
@@ -2888,7 +3156,9 @@ async function exportYearlyCalendar(query, format, res) {
   const colAlign = ["left", ...report.months.map(() => "right"), "right"];
   const rows = (report.rows || []).map((r) => [
     r.name,
-    ...report.months.map((m) => formatYearlyCell(r.months[m.key] || 0, r.unit || "money")),
+    ...report.months.map((m) =>
+      formatYearlyCell(r.months[m.key] || 0, r.unit || "money"),
+    ),
     formatYearlyCell(r.total, r.unit || "money"),
   ]);
   if (!snapshot && rows.length > 0) {
@@ -2912,7 +3182,8 @@ async function exportYearlyCalendar(query, format, res) {
     Rows: report.totals.rowCount,
   };
   if (!snapshot) meta[amountLabel] = money(report.totals.total);
-  else if (report.amountKind === "cash") meta[amountLabel] = money(report.totals.total);
+  else if (report.amountKind === "cash")
+    meta[amountLabel] = money(report.totals.total);
 
   if (format === "pdf") {
     const buf = await buildPdf({
@@ -2945,10 +3216,16 @@ async function exportYearlyCalendar(query, format, res) {
 
 async function exportReceived(query, format, res) {
   const report = await getReceivedReport(query);
-  const view = ["whole", "party", "group"].includes(query.view) ? query.view : "party";
+  const view = ["whole", "party", "group"].includes(query.view)
+    ? query.view
+    : "party";
   const period = periodLabel(query.dateFrom, query.dateTo);
   const viewLabel =
-    view === "whole" ? "Overall" : view === "group" ? "Group wise" : "Party wise";
+    view === "whole"
+      ? "Overall"
+      : view === "group"
+        ? "Group wise"
+        : "Party wise";
   const meta = {
     Period: period,
     Overall: !query.dateFrom && !query.dateTo ? "All" : period,
@@ -3070,7 +3347,12 @@ async function exportReceived(query, format, res) {
   const buf = await buildExcel({
     title,
     sheetName: "Received",
-    columns: view === "group" ? groupColumns : view === "whole" ? ["Metric", "Value"] : recordColumns,
+    columns:
+      view === "group"
+        ? groupColumns
+        : view === "whole"
+          ? ["Metric", "Value"]
+          : recordColumns,
     rows:
       view === "group"
         ? groupRows
@@ -3231,12 +3513,22 @@ async function exportPayables(query, format, res) {
     ]);
   }
 
-  const recordColumns = ["Date", "Invoice / ref", "Supplier", "Material", "Total", "Paid", "Balance"];
+  const recordColumns = [
+    "Date",
+    "Invoice / ref",
+    "Supplier",
+    "Material",
+    "Discount",
+    "Total",
+    "Paid",
+    "Balance",
+  ];
   const recordRows = (report.records || []).map((r) => [
     fmtDate(r.date),
     r.reference,
     r.partyName,
     r.materialType || "scrap",
+    money(r.discountAmount || 0),
     money(r.totalAmount),
     money(r.amountPaid),
     money(r.balance),
@@ -3311,7 +3603,14 @@ async function avgPurchaseRate(materialType) {
     {
       $group: {
         _id: null,
-        spend: { $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] } },
+        spend: {
+          $sum: {
+            $subtract: [
+              { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] },
+              { $ifNull: ["$discountAmount", 0] },
+            ],
+          },
+        },
         kg: { $sum: "$quantityKg" },
       },
     },
@@ -3331,7 +3630,10 @@ async function partyCreditHeld() {
             $switch: {
               branches: [
                 { case: { $eq: ["$type", "invoice"] }, then: "$amount" },
-                { case: { $eq: ["$type", "payment"] }, then: { $multiply: ["$amount", -1] } },
+                {
+                  case: { $eq: ["$type", "payment"] },
+                  then: { $multiply: ["$amount", -1] },
+                },
                 {
                   case: { $eq: ["$type", "adjustment"] },
                   then: { $ifNull: ["$signedAmount", 0] },
@@ -3349,7 +3651,9 @@ async function partyCreditHeld() {
   let total = 0;
   const ids = rows.map((r) => r._id).filter(Boolean);
   const customers = ids.length
-    ? await Customer.find({ _id: { $in: ids } }).select("name").lean()
+    ? await Customer.find({ _id: { $in: ids } })
+        .select("name")
+        .lean()
     : [];
   const nameById = new Map(customers.map((c) => [String(c._id), c.name]));
   for (const row of rows) {
@@ -3384,22 +3688,31 @@ async function getPositionReport({ dateFrom, dateTo } = {}) {
   const assetService = require("../assets/asset.service");
   const claimService = require("../claims/claim.service");
 
-  const [receivables, payables, inventory, creditHeld, assetSummary, scrapRate, daigRate] =
-    await Promise.all([
-      getReceivablesReport({}),
-      getPayablesReport({}),
-      inventoryService.getInventoryReport({ asOf }),
-      partyCreditHeld(),
-      assetService.getSummary(),
-      avgPurchaseRate("scrap"),
-      avgPurchaseRate("daig"),
-    ]);
+  const [
+    receivables,
+    payables,
+    inventory,
+    creditHeld,
+    assetSummary,
+    scrapRate,
+    daigRate,
+  ] = await Promise.all([
+    getReceivablesReport({}),
+    getPayablesReport({}),
+    inventoryService.getInventoryReport({ asOf }),
+    partyCreditHeld(),
+    assetService.getSummary(),
+    avgPurchaseRate("scrap"),
+    avgPurchaseRate("daig"),
+  ]);
 
   const scrapKg = Number(
-    inventory.raw?.scrapKg ?? inventory.raw?.byMaterial?.scrap?.availableKg ?? 0
+    inventory.raw?.scrapKg ??
+      inventory.raw?.byMaterial?.scrap?.availableKg ??
+      0,
   );
   const daigKg = Number(
-    inventory.raw?.daigKg ?? inventory.raw?.byMaterial?.daig?.availableKg ?? 0
+    inventory.raw?.daigKg ?? inventory.raw?.byMaterial?.daig?.availableKg ?? 0,
   );
   const scrapValue = roundMoney(scrapKg * scrapRate);
   const daigValue = roundMoney(daigKg * daigRate);
@@ -3426,9 +3739,10 @@ async function getPositionReport({ dateFrom, dateTo } = {}) {
     .lean();
   const assetsIncreased = roundMoney(
     newAssets.reduce(
-      (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
-      0
-    )
+      (sum, item) =>
+        sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
+      0,
+    ),
   );
   const addedAssets = newAssets.map((item) => ({
     id: String(item._id),
@@ -3547,11 +3861,31 @@ async function collectModuleSection(kind, query) {
           heading: "Inventory present (on hand now)",
           columns: ["Item", "On hand", "Value"],
           rows: [
-            ["Raw scrap — purchase value", `${inv.scrap.kg} kg`, money(inv.scrap.value)],
-            ["Raw daig — purchase value", `${inv.daig.kg} kg`, money(inv.daig.value)],
-            ["Finished hub — sale value", inv.hub.units, money(inv.hub.saleValue)],
-            ["Finished drum — sale value", inv.drum.units, money(inv.drum.saleValue)],
-            ["Finished altogether — sale value", inv.finished.units, money(inv.finished.saleValue)],
+            [
+              "Raw scrap — purchase value",
+              `${inv.scrap.kg} kg`,
+              money(inv.scrap.value),
+            ],
+            [
+              "Raw daig — purchase value",
+              `${inv.daig.kg} kg`,
+              money(inv.daig.value),
+            ],
+            [
+              "Finished hub — sale value",
+              inv.hub.units,
+              money(inv.hub.saleValue),
+            ],
+            [
+              "Finished drum — sale value",
+              inv.drum.units,
+              money(inv.drum.saleValue),
+            ],
+            [
+              "Finished altogether — sale value",
+              inv.finished.units,
+              money(inv.finished.saleValue),
+            ],
           ],
         },
         {
@@ -3597,7 +3931,16 @@ async function collectModuleSection(kind, query) {
       sheetName: "Sales",
       title: "Sales",
       heading: "Sales",
-      columns: ["Builty", "Bill", "Party", "Date", "Total", "Paid", "Balance", "Status"],
+      columns: [
+        "Builty",
+        "Bill",
+        "Party",
+        "Date",
+        "Total",
+        "Paid",
+        "Balance",
+        "Status",
+      ],
       rows: (report.outstanding || []).map((o) => [
         o.orderNo,
         o.invoiceNo,
@@ -3648,13 +3991,13 @@ async function collectModuleSection(kind, query) {
     if (scrap) {
       conclusion.push(
         ["Scrap kg", scrap.totalKg ?? 0],
-        ["Scrap spend", money(scrap.totalSpend)]
+        ["Scrap spend", money(scrap.totalSpend)],
       );
     }
     if (daig) {
       conclusion.push(
         ["Daig kg", daig.totalKg ?? 0],
-        ["Daig spend", money(daig.totalSpend)]
+        ["Daig spend", money(daig.totalSpend)],
       );
     }
     return {
@@ -3683,8 +4026,20 @@ async function collectModuleSection(kind, query) {
   if (kind === "production") {
     const report = await productionService.getReport(query);
     const t = report.totals || {};
-    const hubColumns = ["Product", "Pieces", "Scrap kg", "Avg sell / pc", "Sold price"];
-    const drumColumns = ["Product", "Pieces", "Daig kg", "Avg sell / pc", "Sold price"];
+    const hubColumns = [
+      "Product",
+      "Pieces",
+      "Scrap kg",
+      "Avg sell / pc",
+      "Sold price",
+    ];
+    const drumColumns = [
+      "Product",
+      "Pieces",
+      "Daig kg",
+      "Avg sell / pc",
+      "Sold price",
+    ];
     const toHubRow = (p) => [
       p.name,
       p.goodUnits,
@@ -3788,8 +4143,15 @@ async function collectModuleSection(kind, query) {
   if (kind === "inventory") {
     const report = await inventoryService.getInventoryReport(query);
     const produced = report.producedThisPeriod?.totals || {};
-    const { scrapKg, daigKg, hubUnits, drumUnits, totalUnits, summaryRows, finishedRows } =
-      inventorySummaryRows(report);
+    const {
+      scrapKg,
+      daigKg,
+      hubUnits,
+      drumUnits,
+      totalUnits,
+      summaryRows,
+      finishedRows,
+    } = inventorySummaryRows(report);
     return {
       id: "inventory",
       sheetName: "Inventory",
@@ -3925,7 +4287,7 @@ function parseModules(raw) {
   if (unique.length === 0) {
     throw httpError(
       `Select at least one module (${COMBINED_MODULES.join(", ")})`,
-      400
+      400,
     );
   }
   return unique;
@@ -3933,7 +4295,13 @@ function parseModules(raw) {
 
 function wantsSummaryOnly(query) {
   const v = String(query?.summaryOnly ?? query?.conclusion ?? "").toLowerCase();
-  return v === "1" || v === "true" || v === "yes" || v === "summary" || v === "conclusion";
+  return (
+    v === "1" ||
+    v === "true" ||
+    v === "yes" ||
+    v === "summary" ||
+    v === "conclusion"
+  );
 }
 
 /** Collapse a module section to totals / conclusion rows only. */
@@ -3950,14 +4318,21 @@ function toSummarySection(section) {
     for (const [k, v] of Object.entries(meta)) {
       rows.push([k, v == null || v === "" ? "—" : v]);
     }
-    if (rows.length === 0 && Array.isArray(section.rows) && section.rows.length > 0) {
+    if (
+      rows.length === 0 &&
+      Array.isArray(section.rows) &&
+      section.rows.length > 0
+    ) {
       for (const row of section.rows) {
         if (Array.isArray(row) && row.length >= 2) rows.push([row[0], row[1]]);
       }
     }
   }
   if (rows.length === 0) {
-    rows.push(["Records", Array.isArray(section.rows) ? section.rows.length : 0]);
+    rows.push([
+      "Records",
+      Array.isArray(section.rows) ? section.rows.length : 0,
+    ]);
   }
   return {
     ...section,
@@ -3993,15 +4368,15 @@ function buildConclusionSection(sections) {
 
 const COMBINED_URDU_LABELS = {
   "Company position": "کمپنی کی پوزیشن",
-  "Sales": "فروخت",
-  "Purchases": "خریداری",
-  "Production": "پیداوار",
-  "Expenses": "اخراجات",
-  "Inventory": "اسٹاک",
-  "Finance": "مالی امور",
-  "Receivables": "وصول طلب",
-  "Payables": "قابل ادائیگی",
-  "Conclusion": "خلاصہ",
+  Sales: "فروخت",
+  Purchases: "خریداری",
+  Production: "پیداوار",
+  Expenses: "اخراجات",
+  Inventory: "اسٹاک",
+  Finance: "مالی امور",
+  Receivables: "وصول طلب",
+  Payables: "قابل ادائیگی",
+  Conclusion: "خلاصہ",
   "Conclusion — totals": "خلاصہ — کل",
   "Company position — totals": "کمپنی کی پوزیشن — کل",
   "Sales — totals": "فروخت — کل",
@@ -4012,19 +4387,19 @@ const COMBINED_URDU_LABELS = {
   "Finance — totals": "مالی امور — کل",
   "Receivables — totals": "وصول طلب — کل",
   "Payables — totals": "قابل ادائیگی — کل",
-  "Summary": "خلاصہ",
-  "Item": "آئٹم",
-  "Value": "قدر",
-  "Date": "تاریخ",
-  "Product": "پروڈکٹ",
-  "Quantity": "مقدار",
-  "Qty": "مقدار",
+  Summary: "خلاصہ",
+  Item: "آئٹم",
+  Value: "قدر",
+  Date: "تاریخ",
+  Product: "پروڈکٹ",
+  Quantity: "مقدار",
+  Qty: "مقدار",
   "Amount (Rs.)": "رقم (روپے)",
   "Rate (Rs.)": "ریٹ (روپے)",
-  "Total": "کل",
-  "Period": "مدت",
-  "Modules": "ماڈیولز",
-  "Content": "مواد",
+  Total: "کل",
+  Period: "مدت",
+  Modules: "ماڈیولز",
+  Content: "مواد",
   "full detail": "مکمل تفصیل",
   "totals / conclusion only": "صرف کل / خلاصہ",
 };
@@ -4051,20 +4426,32 @@ async function localizeCombinedReport(report, language) {
   const translateRows = (rows) =>
     (rows || []).map((row) => {
       if (!Array.isArray(row)) {
-        return { ...row, cells: Array.isArray(row.cells) ? row.cells.map(translate) : row.cells };
+        return {
+          ...row,
+          cells: Array.isArray(row.cells)
+            ? row.cells.map(translate)
+            : row.cells,
+        };
       }
       return row.map(translate);
     });
   return {
     ...report,
-    title: report.title.replace("Full company report", "مکمل کمپنی رپورٹ").replace("Custom report", "حسب ضرورت رپورٹ"),
+    title: report.title
+      .replace("Full company report", "مکمل کمپنی رپورٹ")
+      .replace("Custom report", "حسب ضرورت رپورٹ"),
     sections: report.sections.map((section) => ({
       ...section,
       title: translate(section.title),
       heading: translate(section.heading),
       columns: (section.columns || []).map(translate),
       rows: translateRows(section.rows),
-      meta: Object.fromEntries(Object.entries(section.meta || {}).map(([key, value]) => [translate(key), value])),
+      meta: Object.fromEntries(
+        Object.entries(section.meta || {}).map(([key, value]) => [
+          translate(key),
+          value,
+        ]),
+      ),
       subsections: (section.subsections || null)?.map((sub) => ({
         ...sub,
         heading: translate(sub.heading),
@@ -4090,7 +4477,7 @@ async function exportCombined(modules, query, format, res, filenameBase) {
   let sections = await collectSections(modules, query);
   const localized = await localizeCombinedReport(
     { title: "", sections },
-    query.language === "ur" ? "ur" : "en"
+    query.language === "ur" ? "ur" : "en",
   );
   sections = localized.sections;
   const summaryOnly = wantsSummaryOnly(query);
@@ -4114,11 +4501,17 @@ async function exportCombined(modules, query, format, res, filenameBase) {
   }
   const metaLines =
     query.language === "ur"
-      ? [`مدت: ${period}`, `ماڈیولز: ${modules.join(", ")}`, summaryOnly ? "مواد: صرف کل / خلاصہ" : "مواد: مکمل تفصیل"]
+      ? [
+          `مدت: ${period}`,
+          `ماڈیولز: ${modules.join(", ")}`,
+          summaryOnly ? "مواد: صرف کل / خلاصہ" : "مواد: مکمل تفصیل",
+        ]
       : [
           `Period: ${period}`,
           `Modules: ${modules.join(", ")}`,
-          summaryOnly ? "Content: totals / conclusion only" : "Content: full detail",
+          summaryOnly
+            ? "Content: totals / conclusion only"
+            : "Content: full detail",
           `Generated: ${new Date().toISOString().slice(0, 19)}`,
         ];
   const fileBase = summaryOnly ? `${filenameBase}-totals` : filenameBase;
@@ -4186,7 +4579,9 @@ async function exportCombined(modules, query, format, res, filenameBase) {
 }
 
 async function exportFull(query, format, res) {
-  const modules = query.modules ? parseModules(query.modules) : COMBINED_MODULES;
+  const modules = query.modules
+    ? parseModules(query.modules)
+    : COMBINED_MODULES;
   return exportCombined(modules, query, format, res, "full-report");
 }
 
@@ -4228,7 +4623,8 @@ async function getCombinedPreview(query) {
 function productLabel(item, language = "en") {
   const product = item?.product;
   if (product && typeof product === "object") {
-    if (language === "ur" && product.nameUr?.trim()) return product.nameUr.trim();
+    if (language === "ur" && product.nameUr?.trim())
+      return product.nameUr.trim();
     if (product.name) return product.name;
   }
   return "Product";
@@ -4262,11 +4658,13 @@ function lineRate(item) {
 }
 
 function fileSlug(name) {
-  return String(name || "report")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "") || "report";
+  return (
+    String(name || "report")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "report"
+  );
 }
 
 function handoutTarget(query) {
@@ -4349,7 +4747,18 @@ function builtyTotalsRow(builties) {
     remaining += Number(builty.balance) || 0;
   }
   return {
-    cells: ["", "", "", "", "Total", qty || "", "", money(amount), money(paid), money(remaining)],
+    cells: [
+      "",
+      "",
+      "",
+      "",
+      "Total",
+      qty || "",
+      "",
+      money(amount),
+      money(paid),
+      money(remaining),
+    ],
     bold: true,
   };
 }
@@ -4366,7 +4775,9 @@ const BUILTY_COLUMNS = [
   "Allocated (current, Rs.)",
   "Remaining (current, Rs.)",
 ];
-const BUILTY_COLUMN_WIDTHS = [1.2, 0.8, 0.7, 0.75, 2.0, 0.5, 0.8, 0.95, 0.95, 0.95];
+const BUILTY_COLUMN_WIDTHS = [
+  1.2, 0.8, 0.7, 0.75, 2.0, 0.5, 0.8, 0.95, 0.95, 0.95,
+];
 const BUILTY_COLUMN_ALIGN = [
   "left",
   "left",
@@ -4380,7 +4791,9 @@ const BUILTY_COLUMN_ALIGN = [
   "right",
 ];
 
-const PARTY_TRANSACTION_COLUMN_WIDTHS = [0.8, 0.9, 0.7, 0.75, 0.8, 2.2, 0.5, 0.8, 1.0, 1.1, 1.0];
+const PARTY_TRANSACTION_COLUMN_WIDTHS = [
+  0.8, 0.9, 0.7, 0.75, 0.8, 2.2, 0.5, 0.8, 1.0, 1.1, 1.0,
+];
 const PARTY_TRANSACTION_COLUMN_ALIGN = [
   "left",
   "left",
@@ -4409,19 +4822,33 @@ async function partyHandout(customerId, query) {
     ...dateRangeFilter("paymentDate", query.dateFrom, query.dateTo),
   }).sort({ paymentDate: 1, createdAt: 1 });
 
-  const billed = roundMoney(builties.reduce((sum, row) => sum + (Number(row.totalAmount) || 0), 0));
-  const received = roundMoney(payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0));
+  const billed = roundMoney(
+    builties.reduce((sum, row) => sum + (Number(row.totalAmount) || 0), 0),
+  );
+  const received = roundMoney(
+    payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+  );
   const meta = {
     [reportText(language, "Party", "فریق")]: statement.party.name,
     [reportText(language, "Phone", "فون")]: statement.party.phone || "—",
-    [reportText(language, "Period", "مدت")]: periodLabel(query.dateFrom, query.dateTo),
-    [reportText(language, "Previous remaining", "پچھلا بقایا")]: moneyRs(statement.openingBalance),
+    [reportText(language, "Period", "مدت")]: periodLabel(
+      query.dateFrom,
+      query.dateTo,
+    ),
+    [reportText(language, "Previous remaining", "پچھلا بقایا")]: moneyRs(
+      statement.openingBalance,
+    ),
     [reportText(language, "Billed in period", "مدت کا بل")]: moneyRs(billed),
-    [reportText(language, "Received in period", "مدت میں وصولی")]: moneyRs(received),
-    [reportText(language, "Still to receive", "وصولی باقی")]: moneyRs(statement.periodBalance),
+    [reportText(language, "Received in period", "مدت میں وصولی")]:
+      moneyRs(received),
+    [reportText(language, "Still to receive", "وصولی باقی")]: moneyRs(
+      statement.periodBalance,
+    ),
   };
   if (Math.abs(statement.periodBalance - statement.closingBalance) > 0.009) {
-    meta[reportText(language, "Remaining now", "ابھی باقی")] = moneyRs(statement.closingBalance);
+    meta[reportText(language, "Remaining now", "ابھی باقی")] = moneyRs(
+      statement.closingBalance,
+    );
   }
 
   // Receipts belong to payment ledger rows, never to invoice allocation snapshots.
@@ -4518,8 +4945,15 @@ async function partyHandout(customerId, query) {
         "",
         "",
         "",
-        money(builties.reduce((sum, row) => sum + (Number(row.totalAmount) || 0), 0)),
-        money(payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)),
+        money(
+          builties.reduce(
+            (sum, row) => sum + (Number(row.totalAmount) || 0),
+            0,
+          ),
+        ),
+        money(
+          payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+        ),
         money(statement.periodBalance),
       ],
       bold: true,
@@ -4548,7 +4982,7 @@ async function partyHandout(customerId, query) {
       {
         columnWidths: PARTY_TRANSACTION_COLUMN_WIDTHS,
         columnAlign: PARTY_TRANSACTION_COLUMN_ALIGN,
-      }
+      },
     ),
   ];
 
@@ -4563,7 +4997,9 @@ async function partyHandout(customerId, query) {
 
 async function groupHandout(groupId, query) {
   const statement = await groupStatement(groupId, query);
-  const members = await Customer.find({ group: groupId }).select("name").sort({ name: 1 });
+  const members = await Customer.find({ group: groupId })
+    .select("name")
+    .sort({ name: 1 });
   const ids = members.map((member) => member._id);
   const builties = await Builty.find({
     customer: { $in: ids },
@@ -4581,11 +5017,17 @@ async function groupHandout(groupId, query) {
   const receivedBy = new Map();
   for (const builty of builties) {
     const key = String(builty.customer?._id || builty.customer);
-    billedBy.set(key, (billedBy.get(key) || 0) + (Number(builty.totalAmount) || 0));
+    billedBy.set(
+      key,
+      (billedBy.get(key) || 0) + (Number(builty.totalAmount) || 0),
+    );
   }
   for (const payment of payments) {
     const key = String(payment.customer);
-    receivedBy.set(key, (receivedBy.get(key) || 0) + (Number(payment.amount) || 0));
+    receivedBy.set(
+      key,
+      (receivedBy.get(key) || 0) + (Number(payment.amount) || 0),
+    );
   }
 
   const partyRows = statement.parties.map((party) => [
@@ -4620,7 +5062,13 @@ async function groupHandout(groupId, query) {
       section(
         "parties",
         "Parties",
-        ["Party", "Previous remaining (Rs.)", "Billed (Rs.)", "Received (Rs.)", "Still to receive (Rs.)"],
+        [
+          "Party",
+          "Previous remaining (Rs.)",
+          "Billed (Rs.)",
+          "Received (Rs.)",
+          "Still to receive (Rs.)",
+        ],
         partyRows,
         {
           Group: statement.group.name,
@@ -4628,7 +5076,7 @@ async function groupHandout(groupId, query) {
           Parties: statement.parties.length,
           "Still to receive": moneyRs(statement.periodBalance),
         },
-        { columnAlign: ["left", "right", "right", "right", "right"] }
+        { columnAlign: ["left", "right", "right", "right", "right"] },
       ),
       section(
         "builties",
@@ -4636,7 +5084,10 @@ async function groupHandout(groupId, query) {
         BUILTY_COLUMNS,
         groupBuilties,
         null,
-        { columnWidths: BUILTY_COLUMN_WIDTHS, columnAlign: BUILTY_COLUMN_ALIGN }
+        {
+          columnWidths: BUILTY_COLUMN_WIDTHS,
+          columnAlign: BUILTY_COLUMN_ALIGN,
+        },
       ),
     ],
   };
@@ -4649,12 +5100,19 @@ async function supplierHandout(supplierId, query) {
     ...dateRangeFilter("purchaseDate", query.dateFrom, query.dateTo),
   }).sort({ purchaseDate: 1, createdAt: 1 });
   const purchased = roundMoney(
-    purchases.reduce((sum, row) => sum + (Number(row.totalAmount) || 0) + (Number(row.freightAmount) || 0), 0)
+    purchases.reduce(
+      (sum, row) =>
+        sum +
+        (Number(row.totalAmount) || 0) +
+        (Number(row.freightAmount) || 0) -
+        (Number(row.discountAmount) || 0),
+      0,
+    ),
   );
   const paid = roundMoney(
     statement.lines
       .filter((line) => line.type === "payment")
-      .reduce((sum, line) => sum + (Number(line.credit) || 0), 0)
+      .reduce((sum, line) => sum + (Number(line.credit) || 0), 0),
   );
   const meta = {
     Supplier: statement.party.name,
@@ -4670,7 +5128,7 @@ async function supplierHandout(supplierId, query) {
   }
 
   const purchaseByInvoice = new Map(
-    purchases.map((purchase) => [String(purchase.invoiceNo || ""), purchase])
+    purchases.map((purchase) => [String(purchase.invoiceNo || ""), purchase]),
   );
   const transactionRows = statement.lines.map((line) => {
     const listedPurchase = purchaseByInvoice.get(String(line.reference || ""));
@@ -4681,10 +5139,12 @@ async function supplierHandout(supplierId, query) {
       "quantityKg",
       "ratePerKg",
       "freightAmount",
+      "discountAmount",
       "totalAmount",
     ]) {
       const value = line.purchase?.[key];
-      if (value !== undefined && value !== null && value !== "") purchase[key] = value;
+      if (value !== undefined && value !== null && value !== "")
+        purchase[key] = value;
     }
     const hasPurchase = Boolean(purchase.invoiceNo);
     const isPayment = line.type === "payment";
@@ -4706,8 +5166,14 @@ async function supplierHandout(supplierId, query) {
   });
 
   if (transactionRows.length) {
-    const totalDebit = statement.lines.reduce((sum, line) => sum + (line.debit || 0), 0);
-    const totalCredit = statement.lines.reduce((sum, line) => sum + (line.credit || 0), 0);
+    const totalDebit = statement.lines.reduce(
+      (sum, line) => sum + (line.debit || 0),
+      0,
+    );
+    const totalCredit = statement.lines.reduce(
+      (sum, line) => sum + (line.credit || 0),
+      0,
+    );
     transactionRows.push({
       cells: [
         "",
@@ -4755,7 +5221,7 @@ async function supplierHandout(supplierId, query) {
             "right",
             "right",
           ],
-        }
+        },
       ),
     ],
   };
@@ -4766,14 +5232,24 @@ async function builtyHandout(builtyId) {
     .populate("customer", "name phone address")
     .populate("items.product", "name");
   if (!builty) throw httpError("Builty not found", 404);
-  const payments = await CustomerPayment.find({ builty: builty._id }).sort({ paymentDate: 1 });
+  const payments = await CustomerPayment.find({ builty: builty._id }).sort({
+    paymentDate: 1,
+  });
   const partyName = builty.customer?.name || "Party";
   const rows = (builty.items || []).map((item) => {
     const { name } = productNameAndWeight(item);
-    return [name, item.quantity ?? "", money(lineRate(item)), money(item.lineTotal)];
+    return [
+      name,
+      item.quantity ?? "",
+      money(lineRate(item)),
+      money(item.lineTotal),
+    ];
   });
   if (rows.length) {
-    rows.push({ cells: ["Total", "", "", money(builty.totalAmount)], bold: true });
+    rows.push({
+      cells: ["Total", "", "", money(builty.totalAmount)],
+      bold: true,
+    });
   }
   const meta = {
     Party: partyName,
@@ -4785,14 +5261,23 @@ async function builtyHandout(builtyId) {
     "Allocated (current)": moneyRs(builty.amountPaid),
     "Still to receive (current)": moneyRs(builty.balance),
   };
-  if (Number(builty.discountAmount) > 0) meta.Discount = moneyRs(builty.discountAmount);
-  if (Number(builty.previousPending) > 0) meta["Previous pending"] = moneyRs(builty.previousPending);
+  if (Number(builty.discountAmount) > 0)
+    meta.Discount = moneyRs(builty.discountAmount);
+  if (Number(builty.previousPending) > 0)
+    meta["Previous pending"] = moneyRs(builty.previousPending);
   if (builty.notes) meta.Notes = builty.notes;
 
   const sections = [
-    section("items", "Items", ["Product", "Qty", "Rate (Rs.)", "Amount (Rs.)"], rows, meta, {
-      columnAlign: ["left", "right", "right", "right"],
-    }),
+    section(
+      "items",
+      "Items",
+      ["Product", "Qty", "Rate (Rs.)", "Amount (Rs.)"],
+      rows,
+      meta,
+      {
+        columnAlign: ["left", "right", "right", "right"],
+      },
+    ),
   ];
   if (payments.length) {
     sections.push(
@@ -4808,8 +5293,8 @@ async function builtyHandout(builtyId) {
           row.notes || "",
         ]),
         null,
-        { columnAlign: ["left", "left", "left", "right", "left"] }
-      )
+        { columnAlign: ["left", "left", "left", "right", "left"] },
+      ),
     );
   }
   return {

@@ -33,7 +33,7 @@ async function avgMaterialRates() {
     {
       $group: {
         _id: "$materialType",
-        spend: { $sum: { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] } },
+        spend: { $sum: { $subtract: [{ $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] }, { $ifNull: ["$discountAmount", 0] }] } },
         kg: { $sum: "$quantityKg" },
       },
     },

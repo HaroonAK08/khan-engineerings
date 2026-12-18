@@ -1,0 +1,1160 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import {
+  ArrowRightLeft,
+  Check,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
+import {
+  apiError,
+  formatDate,
+  formatMoney,
+  listSuppliers,
+  withSameDayConfirm,
+} from "@/lib/materials-api";
+import {
+  createCustomerInstrument,
+  deleteCustomerInstrument,
+  listAllCustomerInstruments,
+  listCustomers,
+  receiveCustomerInstrument,
+  transferCustomerInstrument,
+  updateCustomerInstrument,
+  type Customer,
+  type CustomerInstrument,
+} from "@/lib/sales-api";
+import type { Supplier } from "@/types/materials";
+import { confirmAction } from "@/lib/confirm-action";
+import { calendarDay, todayInput } from "@/lib/date-range";
+import { instrumentIsDue, instrumentIsOverdue } from "@/lib/party-instruments";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+type StatusTab = "pending" | "due" | "transferred" | "received" | "all";
+
+const TABS: Array<{ id: StatusTab; label: string }> = [
+  { id: "pending", label: "Pending" },
+  { id: "due", label: "Due / overdue" },
+  { id: "transferred", label: "Transferred" },
+  { id: "received", label: "Received" },
+  { id: "all", label: "All" },
+];
+
+const SELECT_CLASS =
+  "h-10 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm dark:bg-input/30";
+
+function roundMoney(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
+function remainingOf(i: CustomerInstrument) {
+  return roundMoney(Math.max(0, (i.amount || 0) - (i.receivedAmount || 0)));
+}
+
+function receivedOf(i: CustomerInstrument) {
+  return roundMoney(Math.min(i.amount || 0, i.receivedAmount || 0));
+}
+
+function customerOf(i: CustomerInstrument) {
+  if (typeof i.customer === "string") return { id: i.customer, name: "—" };
+  return { id: i.customer._id, name: i.customer.name };
+}
+
+function supplierOf(i: CustomerInstrument) {
+  const s = i.transfer?.supplier;
+  if (!s) return null;
+  if (typeof s === "string") return { id: s, name: "Supplier" };
+  return { id: s._id, name: s.name };
+}
+
+function StatusBadge({ instrument }: { instrument: CustomerInstrument }) {
+  if (instrument.status === "pending") {
+    if (instrumentIsOverdue(instrument.dueDate)) {
+      return <Badge variant="destructive">Overdue</Badge>;
+    }
+    if (instrumentIsDue(instrument.dueDate)) {
+      return (
+        <Badge className="bg-amber-500 text-white hover:bg-amber-500">
+          Due today
+        </Badge>
+      );
+    }
+    return <Badge variant="outline">Pending</Badge>;
+  }
+  if (instrument.status === "transferred") {
+    return (
+      <Badge className="bg-sky-600 text-white hover:bg-sky-600">
+        Transferred
+      </Badge>
+    );
+  }
+  if (instrument.status === "received") {
+    return (
+      <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
+        Received
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="secondary" className="capitalize">
+      {instrument.status}
+    </Badge>
+  );
+}
+
+type FormState = {
+  customerId: string;
+  kind: "cheque" | "promise";
+  chequeNo: string;
+  bank: string;
+  amount: string;
+  recordedDate: string;
+  dueDate: string;
+  notes: string;
+};
+
+function emptyForm(): FormState {
+  return {
+    customerId: "",
+    kind: "cheque",
+    chequeNo: "",
+    bank: "",
+    amount: "",
+    recordedDate: todayInput(),
+    dueDate: todayInput(),
+    notes: "",
+  };
+}
+
+export default function ChequesPage() {
+  const [instruments, setInstruments] = useState<CustomerInstrument[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [tab, setTab] = useState<StatusTab>("pending");
+  const [kindFilter, setKindFilter] = useState<"" | "cheque" | "promise">(
+    "cheque",
+  );
+  const [partyFilter, setPartyFilter] = useState("");
+  const [partyFilterSearch, setPartyFilterSearch] = useState("");
+  const [partyFilterOpen, setPartyFilterOpen] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<CustomerInstrument | null>(null);
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [partySearch, setPartySearch] = useState("");
+  const [partyPickerOpen, setPartyPickerOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const [receiving, setReceiving] = useState<CustomerInstrument | null>(null);
+  const [receiveDate, setReceiveDate] = useState(todayInput());
+  const [receiveAmount, setReceiveAmount] = useState("");
+  const [receiveMethod, setReceiveMethod] = useState("cheque");
+  const [receiveBusy, setReceiveBusy] = useState(false);
+
+  const [transferring, setTransferring] = useState<CustomerInstrument | null>(
+    null,
+  );
+  const [transferSupplier, setTransferSupplier] = useState("");
+  const [transferDate, setTransferDate] = useState(todayInput());
+  const [transferNotes, setTransferNotes] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
+
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
+    try {
+      const [rows, parties, sups] = await Promise.all([
+        listAllCustomerInstruments(),
+        listCustomers({ active: "true" }),
+        listSuppliers({ active: "true" }),
+      ]);
+      setInstruments(rows);
+      setCustomers(parties);
+      setSuppliers(sups);
+    } catch (err) {
+      toast.error(apiError(err, "Could not load cheques."));
+    } finally {
+      if (!opts?.silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  /** Summary is over the kind/party filter but ignores the status tab. */
+  const scoped = useMemo(
+    () =>
+      instruments.filter(
+        (i) =>
+          (!kindFilter || i.kind === kindFilter) &&
+          (!partyFilter || customerOf(i).id === partyFilter),
+      ),
+    [instruments, kindFilter, partyFilter],
+  );
+
+  const summary = useMemo(() => {
+    const sumRemaining = (list: CustomerInstrument[]) =>
+      roundMoney(list.reduce((s, i) => s + remainingOf(i), 0));
+    const sumReceived = (list: CustomerInstrument[]) =>
+      roundMoney(list.reduce((s, i) => s + receivedOf(i), 0));
+    const sumOriginal = (list: CustomerInstrument[]) =>
+      roundMoney(list.reduce((s, i) => s + (i.amount || 0), 0));
+    const pending = scoped.filter((i) => i.status === "pending");
+    const due = pending.filter((i) => instrumentIsDue(i.dueDate));
+    const transferred = scoped.filter((i) => i.status === "transferred");
+    const received = scoped.filter((i) => i.status === "received");
+    return {
+      pending: { count: pending.length, total: sumRemaining(pending) },
+      due: { count: due.length, total: sumRemaining(due) },
+      transferred: {
+        count: transferred.length,
+        total: sumOriginal(transferred),
+      },
+      received: { count: received.length, total: sumReceived(received) },
+    };
+  }, [scoped]);
+
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return scoped
+      .filter((i) => {
+        if (tab === "all") return true;
+        if (tab === "due")
+          return i.status === "pending" && instrumentIsDue(i.dueDate);
+        return i.status === tab;
+      })
+      .filter((i) => {
+        if (!term) return true;
+        const hay = [
+          customerOf(i).name,
+          i.chequeNo || "",
+          i.bank || "",
+          i.notes || "",
+          supplierOf(i)?.name || "",
+          String(i.amount),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(term);
+      });
+  }, [scoped, tab, search]);
+
+  const rowsTotal = useMemo(
+    () =>
+      roundMoney(
+        rows.reduce(
+          (s, i) =>
+            s +
+            (i.status === "pending"
+              ? remainingOf(i)
+              : i.status === "received"
+                ? receivedOf(i)
+                : i.amount || 0),
+          0,
+        ),
+      ),
+    [rows],
+  );
+
+  const filteredPartyOptions = useMemo(() => {
+    const term = partySearch.trim().toLowerCase();
+    if (!term) return customers;
+    return customers.filter((c) =>
+      [c.name, c.phone].filter(Boolean).join(" ").toLowerCase().includes(term),
+    );
+  }, [customers, partySearch]);
+
+  const filteredPartyFilterOptions = useMemo(() => {
+    const term = partyFilterSearch.trim().toLowerCase();
+    if (!term) return customers;
+    return customers.filter((c) =>
+      [c.name, c.phone].filter(Boolean).join(" ").toLowerCase().includes(term),
+    );
+  }, [customers, partyFilterSearch]);
+
+  function selectedPartyName() {
+    return (
+      customers.find((c) => c._id === form.customerId)?.name || "Select party"
+    );
+  }
+  function selectedFilterPartyName() {
+    return customers.find((c) => c._id === partyFilter)?.name || "All parties";
+  }
+  function openAdd() {
+    setEditing(null);
+    setPartySearch("");
+    setPartyPickerOpen(false);
+    setForm({ ...emptyForm(), customerId: partyFilter });
+    setFormOpen(true);
+  }
+
+  function openEdit(i: CustomerInstrument) {
+    setEditing(i);
+    setPartySearch("");
+    setPartyPickerOpen(false);
+    setForm({
+      customerId: customerOf(i).id,
+      kind: i.kind,
+      chequeNo: i.chequeNo || "",
+      bank: i.bank || "",
+      amount: String(i.amount),
+      recordedDate: calendarDay(i.recordedDate) || todayInput(),
+      dueDate: calendarDay(i.dueDate) || todayInput(),
+      notes: i.notes || "",
+    });
+    setFormOpen(true);
+  }
+
+  async function saveForm() {
+    const amount = Number(form.amount);
+    if (!form.customerId) {
+      toast.error("Select a party.");
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error("Enter an amount greater than 0.");
+      return;
+    }
+    if (!form.dueDate) {
+      toast.error("Pick the cheque date.");
+      return;
+    }
+    const body = {
+      kind: form.kind,
+      amount,
+      recordedDate: form.recordedDate || todayInput(),
+      dueDate: form.dueDate,
+      notes: form.notes.trim() || undefined,
+      chequeNo: form.kind === "cheque" ? form.chequeNo.trim() : "",
+      bank: form.kind === "cheque" ? form.bank.trim() : "",
+    };
+    setSaving(true);
+    try {
+      if (editing) {
+        await updateCustomerInstrument(
+          customerOf(editing).id,
+          editing._id,
+          body,
+        );
+        toast.success("Cheque updated.");
+      } else {
+        await createCustomerInstrument(form.customerId, body);
+        toast.success(
+          form.kind === "cheque" ? "Cheque added." : "Promise added.",
+        );
+      }
+      setFormOpen(false);
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(apiError(err, "Could not save cheque."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeRow(i: CustomerInstrument) {
+    if (
+      !(await confirmAction({
+        title: "Delete this cheque? This cannot be undone.",
+      }))
+    ) {
+      return;
+    }
+    try {
+      await deleteCustomerInstrument(customerOf(i).id, i._id);
+      toast.success("Cheque deleted.");
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(apiError(err, "Could not delete cheque."));
+    }
+  }
+
+  function openReceive(i: CustomerInstrument) {
+    setReceiving(i);
+    setReceiveDate(todayInput());
+    setReceiveAmount("");
+    setReceiveMethod(i.kind === "cheque" ? "cheque" : "cash");
+  }
+
+  async function receiveNow() {
+    if (!receiving || !receiveDate) return;
+    setReceiveBusy(true);
+    try {
+      const { cancelled } = await withSameDayConfirm((confirmDuplicate) =>
+        receiveCustomerInstrument(customerOf(receiving).id, receiving._id, {
+          amount: receiveAmount ? Number(receiveAmount) : undefined,
+          receivedDate: receiveDate,
+          method: receiveMethod,
+          confirmDuplicate,
+        }),
+      );
+      if (cancelled) return;
+      toast.success("Marked as received — party balance updated.");
+      setReceiving(null);
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(apiError(err, "Could not receive cheque."));
+    } finally {
+      setReceiveBusy(false);
+    }
+  }
+
+  function openTransfer(i: CustomerInstrument) {
+    setTransferring(i);
+    setTransferSupplier("");
+    setTransferDate(todayInput());
+    setTransferNotes("");
+  }
+
+  async function transferNow() {
+    if (!transferring) return;
+    if (!transferSupplier || !transferDate) {
+      toast.error("Select a supplier and transfer date.");
+      return;
+    }
+    setTransferBusy(true);
+    try {
+      const { cancelled } = await withSameDayConfirm((confirmDuplicate) =>
+        transferCustomerInstrument(
+          customerOf(transferring).id,
+          transferring._id,
+          {
+            supplierId: transferSupplier,
+            transferDate,
+            notes: transferNotes.trim() || undefined,
+            confirmDuplicate,
+          },
+        ),
+      );
+      if (cancelled) return;
+      toast.success("Cheque transferred — supplier balance updated.");
+      setTransferring(null);
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(apiError(err, "Could not transfer cheque."));
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  const cards = [
+    {
+      id: "pending" as const,
+      label: "Pending in hand",
+      ...summary.pending,
+      tone: "",
+    },
+    {
+      id: "due" as const,
+      label: "Due / overdue",
+      ...summary.due,
+      tone: summary.due.count > 0 ? "text-amber-700 dark:text-amber-400" : "",
+    },
+    {
+      id: "transferred" as const,
+      label: "Transferred to suppliers",
+      ...summary.transferred,
+      tone: "text-sky-700 dark:text-sky-400",
+    },
+    {
+      id: "received" as const,
+      label: "Received",
+      ...summary.received,
+      tone: "text-emerald-700 dark:text-emerald-400",
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-nameplate text-xl">Cheques</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Every party cheque in one place — receive it into the party account,
+            or pass it on to a supplier.
+          </p>
+        </div>
+        <Button type="button" size="lg" className="gap-2" onClick={openAdd}>
+          <Plus className="size-5" />
+          Add cheque
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {cards.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => setTab(c.id)}
+            className={`rounded-xl border bg-card p-4 text-start transition-colors hover:bg-muted/50 ${
+              tab === c.id
+                ? "border-primary ring-2 ring-primary/30"
+                : "border-border"
+            }`}
+          >
+            <p className="font-data text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
+              {c.label}
+            </p>
+            <p className={`font-data mt-1 text-xl font-semibold ${c.tone}`}>
+              {formatMoney(c.total)}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {c.count} {c.count === 1 ? "item" : "items"}
+            </p>
+          </button>
+        ))}
+      </div>
+
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-4">
+          <div className="flex flex-wrap gap-2">
+            {TABS.map((t) => (
+              <Button
+                key={t.id}
+                type="button"
+                size="sm"
+                variant={tab === t.id ? "default" : "outline"}
+                onClick={() => setTab(t.id)}
+              >
+                {t.label}
+              </Button>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <Label>Search</Label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Party, cheque no, bank, amount…"
+                  className="h-10 ps-9"
+                />
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Party</Label>
+              <div className="relative">
+                <button
+                  type="button"
+                  className={`${SELECT_CLASS} flex items-center justify-between text-start`}
+                  onClick={() => setPartyFilterOpen((open) => !open)}
+                >
+                  <span
+                    className={
+                      partyFilter ? "text-foreground" : "text-muted-foreground"
+                    }
+                  >
+                    {selectedFilterPartyName()}
+                  </span>
+                  <span className="text-muted-foreground">⌄</span>
+                </button>
+                {partyFilterOpen ? (
+                  <div className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-border bg-popover p-2 shadow-lg">
+                    <Input
+                      autoFocus
+                      value={partyFilterSearch}
+                      onChange={(e) => setPartyFilterSearch(e.target.value)}
+                      placeholder="Type to search party…"
+                      className="mb-2 h-9"
+                    />
+                    <div className="max-h-56 overflow-y-auto">
+                      <button
+                        type="button"
+                        className={`block w-full rounded-md px-2 py-2 text-start text-sm hover:bg-muted ${!partyFilter ? "bg-muted font-medium" : ""}`}
+                        onClick={() => {
+                          setPartyFilter("");
+                          setPartyFilterSearch("");
+                          setPartyFilterOpen(false);
+                        }}
+                      >
+                        All parties
+                      </button>
+                      {filteredPartyFilterOptions.map((c) => (
+                        <button
+                          key={c._id}
+                          type="button"
+                          className={`block w-full rounded-md px-2 py-2 text-start text-sm hover:bg-muted ${partyFilter === c._id ? "bg-muted font-medium" : ""}`}
+                          onClick={() => {
+                            setPartyFilter(c._id);
+                            setPartyFilterSearch("");
+                            setPartyFilterOpen(false);
+                          }}
+                        >
+                          {c.name}
+                          {c.phone ? (
+                            <span className="ms-2 text-xs text-muted-foreground">
+                              {c.phone}
+                            </span>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Type</Label>
+              <select
+                className={SELECT_CLASS}
+                value={kindFilter}
+                onChange={(e) =>
+                  setKindFilter(e.target.value as typeof kindFilter)
+                }
+              >
+                <option value="cheque">Cheques only</option>
+                <option value="promise">Promises only</option>
+                <option value="">Cheques and promises</option>
+              </select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {loading ? (
+        <div className="flex justify-center py-16">
+          <Loader2 className="size-7 animate-spin text-primary" />
+        </div>
+      ) : rows.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-14 text-center">
+            <p className="text-sm text-muted-foreground">
+              No cheques match these filters.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-2"
+              onClick={openAdd}
+            >
+              <Plus className="size-4" />
+              Add cheque
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="overflow-hidden py-0">
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Cheque date</TableHead>
+                    <TableHead>Party</TableHead>
+                    <TableHead>Cheque no / bank</TableHead>
+                    <TableHead className="text-right">Amount</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Where it went</TableHead>
+                    <TableHead className="text-end">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((i) => {
+                    const party = customerOf(i);
+                    const supplier = supplierOf(i);
+                    const pending = i.status === "pending";
+                    return (
+                      <TableRow
+                        key={i._id}
+                        className={
+                          pending && instrumentIsDue(i.dueDate)
+                            ? "bg-amber-50 dark:bg-amber-950/30"
+                            : undefined
+                        }
+                      >
+                        <TableCell className="font-data whitespace-nowrap">
+                          {formatDate(i.dueDate)}
+                          <span className="block text-[11px] text-muted-foreground">
+                            Recorded {formatDate(i.recordedDate)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="font-medium">
+                          <Link
+                            href={`/dashboard/party/customers/${party.id}`}
+                            className="hover:underline"
+                          >
+                            {party.name}
+                          </Link>
+                          {i.kind === "promise" ? (
+                            <span className="block text-[11px] text-muted-foreground">
+                              Promise
+                            </span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <span className="font-data">{i.chequeNo || "—"}</span>
+                          {i.bank ? (
+                            <span className="block text-xs text-muted-foreground">
+                              {i.bank}
+                            </span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="font-data text-right font-semibold whitespace-nowrap">
+                          {formatMoney(
+                            i.status === "pending"
+                              ? remainingOf(i)
+                              : i.status === "received"
+                                ? receivedOf(i)
+                                : i.amount,
+                          )}
+                          {i.receivedAmount ? (
+                            <span className="block text-[11px] font-normal text-muted-foreground">
+                              {formatMoney(receivedOf(i))} received /{" "}
+                              {formatMoney(remainingOf(i))} left
+                            </span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge instrument={i} />
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {i.status === "transferred" && supplier ? (
+                            <>
+                              <Link
+                                href={`/dashboard/suppliers/${supplier.id}`}
+                                className="font-medium hover:underline"
+                              >
+                                → {supplier.name}
+                              </Link>
+                              {i.transfer?.transferDate ? (
+                                <span className="block text-[11px] text-muted-foreground">
+                                  {formatDate(i.transfer.transferDate)}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : i.status === "received" ? (
+                            <span className="text-muted-foreground">
+                              Party account
+                              {i.receivedDate
+                                ? ` · ${formatDate(i.receivedDate)}`
+                                : ""}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              {i.notes || "In hand"}
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-end">
+                          {pending ? (
+                            <div className="inline-flex flex-wrap justify-end gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="gap-1"
+                                onClick={() => openReceive(i)}
+                              >
+                                <Check className="size-3.5" />
+                                Receive
+                              </Button>
+                              {i.kind === "cheque" ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="gap-1"
+                                  onClick={() => openTransfer(i)}
+                                >
+                                  <ArrowRightLeft className="size-3.5" />
+                                  Transfer
+                                </Button>
+                              ) : null}
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="outline"
+                                title="Edit"
+                                aria-label="Edit"
+                                onClick={() => openEdit(i)}
+                              >
+                                <Pencil className="size-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="destructive"
+                                title="Delete"
+                                aria-label="Delete"
+                                onClick={() => void removeRow(i)}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">
+                              —
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={3} className="font-medium">
+                      Total ({rows.length})
+                    </TableCell>
+                    <TableCell className="font-data text-right font-semibold">
+                      {formatMoney(rowsTotal)}
+                    </TableCell>
+                    <TableCell colSpan={3} />
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <DialogContent showCloseButton className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editing ? "Edit cheque" : "Add cheque"}</DialogTitle>
+            <DialogDescription>
+              A cheque stays pending until it is received into the party account
+              or transferred to a supplier.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Party</Label>
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={Boolean(editing)}
+                  className={`${SELECT_CLASS} flex items-center justify-between text-start disabled:cursor-not-allowed disabled:opacity-60`}
+                  onClick={() => setPartyPickerOpen((open) => !open)}
+                >
+                  <span
+                    className={
+                      form.customerId
+                        ? "text-foreground"
+                        : "text-muted-foreground"
+                    }
+                  >
+                    {selectedPartyName()}
+                  </span>
+                  <span className="text-muted-foreground">⌄</span>
+                </button>
+                {partyPickerOpen && !editing ? (
+                  <div className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-border bg-popover p-2 shadow-lg">
+                    <Input
+                      autoFocus
+                      value={partySearch}
+                      onChange={(e) => setPartySearch(e.target.value)}
+                      placeholder="Type to search party…"
+                      className="mb-2 h-9"
+                    />
+                    <div className="max-h-56 overflow-y-auto">
+                      {filteredPartyOptions.length === 0 ? (
+                        <p className="px-2 py-3 text-sm text-muted-foreground">
+                          No party found.
+                        </p>
+                      ) : (
+                        filteredPartyOptions.map((c) => (
+                          <button
+                            key={c._id}
+                            type="button"
+                            className={`block w-full rounded-md px-2 py-2 text-start text-sm hover:bg-muted ${form.customerId === c._id ? "bg-muted font-medium" : ""}`}
+                            onClick={() => {
+                              setForm((f) => ({ ...f, customerId: c._id }));
+                              setPartySearch("");
+                              setPartyPickerOpen(false);
+                            }}
+                          >
+                            {c.name}
+                            {c.phone ? (
+                              <span className="ms-2 text-xs text-muted-foreground">
+                                {c.phone}
+                              </span>
+                            ) : null}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex h-9 overflow-hidden rounded-lg border border-input">
+              {(["cheque", "promise"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`flex-1 px-3 text-sm capitalize ${
+                    form.kind === k
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground"
+                  }`}
+                  onClick={() => setForm((f) => ({ ...f, kind: k }))}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+            {form.kind === "cheque" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label>Cheque no</Label>
+                  <Input
+                    value={form.chequeNo}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, chequeNo: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Bank</Label>
+                  <Input
+                    value={form.bank}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, bank: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+            ) : null}
+            <div className="grid gap-1.5">
+              <Label>Amount</Label>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.amount}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, amount: e.target.value }))
+                }
+                className="font-data text-base"
+                placeholder="0"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label>Received from party on</Label>
+                <Input
+                  type="date"
+                  value={form.recordedDate}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, recordedDate: e.target.value }))
+                  }
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>
+                  {form.kind === "promise" ? "Promise due date" : "Cheque date"}
+                </Label>
+                <Input
+                  type="date"
+                  value={form.dueDate}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, dueDate: e.target.value }))
+                  }
+                />
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Notes</Label>
+              <Input
+                value={form.notes}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, notes: e.target.value }))
+                }
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setFormOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={saving}
+              onClick={() => void saveForm()}
+            >
+              {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(receiving)}
+        onOpenChange={(o) => !o && setReceiving(null)}
+      >
+        <DialogContent showCloseButton>
+          <DialogHeader>
+            <DialogTitle>Receive cheque</DialogTitle>
+            <DialogDescription>
+              {receiving
+                ? `${customerOf(receiving).name} · ${formatMoney(receiving.amount)}. This credits the party's account.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Amount received now</Label>
+              <Input
+                type="number"
+                min={0.01}
+                max={receiving ? remainingOf(receiving) : undefined}
+                step="0.01"
+                value={receiveAmount}
+                onChange={(e) => setReceiveAmount(e.target.value)}
+                placeholder={receiving ? String(remainingOf(receiving)) : "0"}
+                className="font-data text-base"
+              />
+              <p className="text-xs text-muted-foreground">
+                Remaining:{" "}
+                {receiving ? formatMoney(remainingOf(receiving)) : "—"}. Leave
+                blank to receive the full remaining amount.
+              </p>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Received date</Label>
+              <Input
+                type="date"
+                value={receiveDate}
+                onChange={(e) => setReceiveDate(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Received as</Label>
+              <select
+                className={SELECT_CLASS}
+                value={receiveMethod}
+                onChange={(e) => setReceiveMethod(e.target.value)}
+              >
+                <option value="cheque">Cheque cleared</option>
+                <option value="cash">Cash</option>
+                <option value="online">Online</option>
+              </select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReceiving(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={receiveBusy}
+              onClick={() => void receiveNow()}
+            >
+              {receiveBusy ? <Loader2 className="size-4 animate-spin" /> : null}
+              Receive
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(transferring)}
+        onOpenChange={(o) => !o && setTransferring(null)}
+      >
+        <DialogContent showCloseButton>
+          <DialogHeader>
+            <DialogTitle>Transfer cheque to supplier</DialogTitle>
+            <DialogDescription>
+              {transferring
+                ? `${customerOf(transferring).name}'s cheque of ${formatMoney(transferring.amount)} will be recorded as a payment to the supplier. It is not counted as cash.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Supplier</Label>
+              <select
+                className={SELECT_CLASS}
+                value={transferSupplier}
+                onChange={(e) => setTransferSupplier(e.target.value)}
+              >
+                <option value="">Select supplier</option>
+                {suppliers.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Transfer date</Label>
+              <Input
+                type="date"
+                value={transferDate}
+                onChange={(e) => setTransferDate(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Notes</Label>
+              <Input
+                value={transferNotes}
+                onChange={(e) => setTransferNotes(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTransferring(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={transferBusy}
+              onClick={() => void transferNow()}
+            >
+              {transferBusy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
+              Transfer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
