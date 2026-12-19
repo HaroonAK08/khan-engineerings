@@ -24,6 +24,7 @@ const personalBanksRoutes = require("./modules/personal-banks/personal-banks.rou
 const notesRoutes = require("./modules/notes/note.routes");
 const syncRoutes = require("./modules/sync/sync.routes");
 const copilotRoutes = require("./modules/copilot/copilot.routes");
+const wastageSaleRoutes = require("./modules/wastage-sales/wastage-sale.routes");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 const { requestCache } = require("./utils/request-cache");
 
@@ -90,6 +91,7 @@ app.use("/api/personal-banks", personalBanksRoutes);
 app.use("/api/notes", notesRoutes);
 app.use("/api/sync", syncRoutes);
 app.use("/api/copilot", copilotRoutes);
+app.use("/api/wastage-sales", wastageSaleRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/party-groups", partyGroupRoutes);
 app.use("/api/salesmen", salesmanRoutes);

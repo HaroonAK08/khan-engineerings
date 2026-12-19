@@ -76,6 +76,24 @@ const TABS: Array<{ id: StatusTab; label: string }> = [
 const SELECT_CLASS =
   "h-10 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm dark:bg-input/30";
 
+const PAKISTANI_BANKS = [
+  "Meezan Bank",
+  "HBL",
+  "UBL",
+  "MCB Bank",
+  "Bank Alfalah",
+  "Allied Bank",
+  "National Bank of Pakistan",
+  "Faysal Bank",
+  "Askari Bank",
+  "Bank of Punjab",
+  "JS Bank",
+  "Standard Chartered Pakistan",
+  "Soneri Bank",
+  "Habib Metropolitan Bank",
+  "Other",
+];
+
 function roundMoney(n: number) {
   return Math.round(n * 100) / 100;
 }
@@ -178,6 +196,7 @@ export default function ChequesPage() {
   const [partySearch, setPartySearch] = useState("");
   const [partyPickerOpen, setPartyPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pendingRows, setPendingRows] = useState<FormState[]>([]);
   const addFormRef = useRef<HTMLDivElement>(null);
 
   const [receiving, setReceiving] = useState<CustomerInstrument | null>(null);
@@ -317,6 +336,7 @@ export default function ChequesPage() {
   }
   function openAdd() {
     setEditing(null);
+    setPendingRows([]);
     setPartySearch("");
     setPartyPickerOpen(false);
     setForm({ ...emptyForm(), customerId: partyFilter });
@@ -346,55 +366,126 @@ export default function ChequesPage() {
     setFormOpen(true);
   }
 
+  function duplicateKey(row: FormState) {
+    const party = row.customerId;
+    if (row.kind === "cheque") {
+      const number = row.chequeNo.trim().toLowerCase();
+      return number ? `cheque|${party}|${number}` : "";
+    }
+    return `promise|${party}|${Number(row.amount) || 0}|${row.dueDate}`;
+  }
+
+  function validateFormRow(row: FormState) {
+    const amount = Number(row.amount);
+    if (!row.customerId) return "Select a party.";
+    if (!Number.isFinite(amount) || amount <= 0)
+      return "Enter an amount greater than 0.";
+    if (!row.dueDate) return "Pick the cheque or promise due date.";
+    return "";
+  }
+
+  function duplicateWarning(rows: FormState[]) {
+    const keys = new Set<string>();
+    for (const row of rows) {
+      const key = duplicateKey(row);
+      if (key && keys.has(key))
+        return "Duplicate cheque/promise in the entries you are adding.";
+      if (key) keys.add(key);
+      const partyRows = instruments.filter(
+        (i) => customerOf(i).id === row.customerId,
+      );
+      const duplicate = partyRows.some((i) =>
+        row.kind === "cheque"
+          ? Boolean(row.chequeNo.trim()) &&
+            i.kind === "cheque" &&
+            (i.chequeNo || "").trim().toLowerCase() ===
+              row.chequeNo.trim().toLowerCase()
+          : i.kind === "promise" &&
+            i.amount === Number(row.amount) &&
+            calendarDay(i.dueDate) === row.dueDate,
+      );
+      if (duplicate) return `This ${row.kind} already exists for this party.`;
+    }
+    return "";
+  }
+
   async function saveForm(addAnother = false) {
-    const amount = Number(form.amount);
-    if (!form.customerId) {
-      toast.error("Select a party.");
+    if (editing) {
+      const error = validateFormRow(form);
+      if (error) {
+        toast.error(error);
+        return;
+      }
+      const amount = Number(form.amount);
+      setSaving(true);
+      try {
+        await updateCustomerInstrument(customerOf(editing).id, editing._id, {
+          kind: form.kind,
+          amount,
+          recordedDate: form.recordedDate || todayInput(),
+          dueDate: form.dueDate,
+          notes: form.notes.trim() || undefined,
+          chequeNo: form.kind === "cheque" ? form.chequeNo.trim() : "",
+          bank: form.kind === "cheque" ? form.bank.trim() : "",
+        });
+        toast.success("Cheque updated.");
+        setFormOpen(false);
+        await load({ silent: true });
+      } catch (err) {
+        toast.error(apiError(err, "Could not save cheque."));
+      } finally {
+        setSaving(false);
+      }
       return;
     }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      toast.error("Enter an amount greater than 0.");
+
+    const currentError = validateFormRow(form);
+    const rows =
+      currentError && pendingRows.length > 0
+        ? pendingRows
+        : [...pendingRows, form];
+    if (currentError && pendingRows.length === 0) {
+      toast.error(currentError);
       return;
     }
-    if (!form.dueDate) {
-      toast.error("Pick the cheque date.");
+    const duplicate = duplicateWarning(rows);
+    if (duplicate) {
+      toast.warning(duplicate);
       return;
     }
-    const body = {
-      kind: form.kind,
-      amount,
-      recordedDate: form.recordedDate || todayInput(),
-      dueDate: form.dueDate,
-      notes: form.notes.trim() || undefined,
-      chequeNo: form.kind === "cheque" ? form.chequeNo.trim() : "",
-      bank: form.kind === "cheque" ? form.bank.trim() : "",
-    };
+    if (addAnother) {
+      if (currentError) {
+        toast.error(currentError);
+        return;
+      }
+      setPendingRows(rows);
+      const partyId = form.customerId;
+      setForm({ ...emptyForm(), customerId: partyId });
+      setPartySearch("");
+      setPartyPickerOpen(false);
+      return;
+    }
     setSaving(true);
     try {
-      if (editing) {
-        await updateCustomerInstrument(
-          customerOf(editing).id,
-          editing._id,
-          body,
-        );
-        toast.success("Cheque updated.");
-      } else {
-        await createCustomerInstrument(form.customerId, body);
-        toast.success(
-          form.kind === "cheque" ? "Cheque added." : "Promise added.",
-        );
+      for (const row of rows) {
+        await createCustomerInstrument(row.customerId, {
+          kind: row.kind,
+          amount: Number(row.amount),
+          recordedDate: row.recordedDate || todayInput(),
+          dueDate: row.dueDate,
+          notes: row.notes.trim() || undefined,
+          chequeNo: row.kind === "cheque" ? row.chequeNo.trim() : "",
+          bank: row.kind === "cheque" ? row.bank.trim() : "",
+        });
       }
-      if (addAnother && !editing) {
-        const partyId = form.customerId;
-        setForm({ ...emptyForm(), customerId: partyId });
-        setPartySearch("");
-        setPartyPickerOpen(false);
-      } else {
-        setFormOpen(false);
-      }
+      toast.success(
+        `${rows.length} cheque${rows.length === 1 ? "" : "s"}/promise${rows.length === 1 ? "" : "s"} saved.`,
+      );
+      setPendingRows([]);
+      setFormOpen(false);
       await load({ silent: true });
     } catch (err) {
-      toast.error(apiError(err, "Could not save cheque."));
+      toast.error(apiError(err, "Could not save cheque entries."));
     } finally {
       setSaving(false);
     }
@@ -891,6 +982,38 @@ export default function ChequesPage() {
               </Button>
             </CardHeader>
             <CardContent>
+              {pendingRows.length > 0 ? (
+                <div className="mb-5 rounded-lg border border-primary/20 bg-muted/30 p-3">
+                  <p className="mb-2 font-data text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
+                    Entries waiting to save ({pendingRows.length})
+                  </p>
+                  {pendingRows.map((item, index) => (
+                    <div
+                      key={index}
+                      className="flex items-center justify-between border-t py-2 text-sm"
+                    >
+                      <span>
+                        {item.kind} ·{" "}
+                        {customers.find((c) => c._id === item.customerId)
+                          ?.name || "Party"}{" "}
+                        · {formatMoney(Number(item.amount) || 0)}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setPendingRows((rows) =>
+                            rows.filter((_, i) => i !== index),
+                          )
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               <div className="grid gap-3">
                 <div className="grid gap-1.5">
                   <Label>Party</Label>
@@ -981,12 +1104,39 @@ export default function ChequesPage() {
                     </div>
                     <div className="grid gap-1.5">
                       <Label>Bank</Label>
-                      <Input
-                        value={form.bank}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, bank: e.target.value }))
+                      <select
+                        className={SELECT_CLASS}
+                        value={
+                          PAKISTANI_BANKS.includes(form.bank)
+                            ? form.bank
+                            : form.bank
+                              ? "Other"
+                              : ""
                         }
-                      />
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            bank:
+                              e.target.value === "Other" ? "" : e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="">Select bank</option>
+                        {PAKISTANI_BANKS.map((bank) => (
+                          <option key={bank} value={bank}>
+                            {bank}
+                          </option>
+                        ))}
+                      </select>
+                      {!PAKISTANI_BANKS.includes(form.bank) && form.bank ? (
+                        <Input
+                          value={form.bank}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, bank: e.target.value }))
+                          }
+                          placeholder="Enter other bank"
+                        />
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -1044,7 +1194,20 @@ export default function ChequesPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setFormOpen(false)}
+                  onClick={() => {
+                    const currentError = validateFormRow(form);
+                    if (pendingRows.length > 0 && currentError) {
+                      setForm({
+                        ...emptyForm(),
+                        customerId: pendingRows[0].customerId,
+                      });
+                      setPartySearch("");
+                      setPartyPickerOpen(false);
+                      return;
+                    }
+                    setPendingRows([]);
+                    setFormOpen(false);
+                  }}
                 >
                   Cancel
                 </Button>
@@ -1055,7 +1218,7 @@ export default function ChequesPage() {
                   onClick={() => void saveForm(true)}
                 >
                   {saving ? <Loader2 className="size-4 animate-spin" /> : null}
-                  Save & add another
+                  Add another
                 </Button>
                 <Button
                   type="button"

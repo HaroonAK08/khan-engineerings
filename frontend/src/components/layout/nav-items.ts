@@ -27,6 +27,7 @@ import {
   ArrowLeftRight,
   SlidersHorizontal,
   BadgeDollarSign,
+  Recycle,
 } from "lucide-react";
 import type { MessageKey } from "@/lib/i18n/messages";
 
@@ -46,16 +47,45 @@ export type NavItem = {
 };
 
 export const EXPENSES_CHILDREN: NavChild[] = [
-  { labelKey: "nav.expenses.salaries", href: "/dashboard/expenses/salaries", icon: Banknote },
-  { labelKey: "nav.expenses.electricity", href: "/dashboard/expenses/electricity", icon: Zap },
-  { labelKey: "nav.expenses.taxes", href: "/dashboard/expenses/taxes", icon: Receipt },
-  { labelKey: "nav.expenses.other", href: "/dashboard/expenses/other", icon: MoreHorizontal },
+  {
+    labelKey: "nav.expenses.salaries",
+    href: "/dashboard/expenses/salaries",
+    icon: Banknote,
+  },
+  {
+    labelKey: "nav.expenses.electricity",
+    href: "/dashboard/expenses/electricity",
+    icon: Zap,
+  },
+  {
+    labelKey: "nav.expenses.taxes",
+    href: "/dashboard/expenses/taxes",
+    icon: Receipt,
+  },
+  {
+    labelKey: "nav.expenses.other",
+    href: "/dashboard/expenses/other",
+    icon: MoreHorizontal,
+  },
 ];
 
 export const PARTY_CHILDREN: NavChild[] = [
-  { labelKey: "nav.party.parties", href: "/dashboard/party", icon: Users, exact: true },
-  { labelKey: "nav.party.groups", href: "/dashboard/party/groups", icon: FolderKanban },
-  { labelKey: "nav.cheques", href: "/dashboard/cheques", icon: BadgeDollarSign },
+  {
+    labelKey: "nav.party.parties",
+    href: "/dashboard/party",
+    icon: Users,
+    exact: true,
+  },
+  {
+    labelKey: "nav.party.groups",
+    href: "/dashboard/party/groups",
+    icon: FolderKanban,
+  },
+  {
+    labelKey: "nav.cheques",
+    href: "/dashboard/cheques",
+    icon: BadgeDollarSign,
+  },
 ];
 
 export const INVENTORY_CHILDREN: NavChild[] = [
@@ -125,6 +155,11 @@ export const PRODUCTION_CHILDREN: NavChild[] = [
     href: "/dashboard/production/reports",
     icon: BarChart3,
   },
+  {
+    labelKey: "nav.wastageSold",
+    href: "/dashboard/wastage-sold",
+    icon: Recycle,
+  },
 ];
 
 export const FINANCE_CHILDREN: NavChild[] = [
@@ -176,7 +211,12 @@ export const NAV_ITEMS: NavItem[] = [
     ready: true,
     children: INVENTORY_CHILDREN,
   },
-  { labelKey: "nav.products", href: "/dashboard/products", icon: Package, ready: true },
+  {
+    labelKey: "nav.products",
+    href: "/dashboard/products",
+    icon: Package,
+    ready: true,
+  },
   {
     labelKey: "nav.production",
     href: "/dashboard/production",
@@ -198,10 +238,40 @@ export const NAV_ITEMS: NavItem[] = [
     ready: true,
     children: PARTY_CHILDREN,
   },
-  { labelKey: "nav.builty", href: "/dashboard/builty", icon: ScrollText, ready: true },
-  { labelKey: "nav.claims", href: "/dashboard/claims", icon: RotateCcw, ready: true },
-  { labelKey: "nav.suppliers", href: "/dashboard/suppliers", icon: Truck, ready: true },
-  { labelKey: "nav.salesmen", href: "/dashboard/salesmen", icon: Handshake, ready: true },
-  { labelKey: "nav.reports", href: "/dashboard/reports", icon: BarChart3, ready: true },
-  { labelKey: "nav.history", href: "/dashboard/history", icon: History, ready: true },
+  {
+    labelKey: "nav.builty",
+    href: "/dashboard/builty",
+    icon: ScrollText,
+    ready: true,
+  },
+  {
+    labelKey: "nav.claims",
+    href: "/dashboard/claims",
+    icon: RotateCcw,
+    ready: true,
+  },
+  {
+    labelKey: "nav.suppliers",
+    href: "/dashboard/suppliers",
+    icon: Truck,
+    ready: true,
+  },
+  {
+    labelKey: "nav.salesmen",
+    href: "/dashboard/salesmen",
+    icon: Handshake,
+    ready: true,
+  },
+  {
+    labelKey: "nav.reports",
+    href: "/dashboard/reports",
+    icon: BarChart3,
+    ready: true,
+  },
+  {
+    labelKey: "nav.history",
+    href: "/dashboard/history",
+    icon: History,
+    ready: true,
+  },
 ];

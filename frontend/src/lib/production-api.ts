@@ -1,5 +1,47 @@
 import { api } from "@/lib/api";
-import { cachedGet, invalidateReference, referenceKey } from "@/lib/reference-cache";
+
+export type WastageSale = {
+  _id: string;
+  saleDate: string;
+  quantityKg: number;
+  amount: number;
+  pricePerKg: number;
+  notes: string;
+};
+
+export async function listWastageSales(params?: {
+  dateFrom?: string;
+  dateTo?: string;
+}) {
+  const { data } = await api.get<{ sales: WastageSale[] }>("/wastage-sales", {
+    params,
+  });
+  return data.sales;
+}
+
+export async function createWastageSale(body: {
+  saleDate: string;
+  quantityKg: number;
+  amount?: number;
+  pricePerKg?: number;
+  notes?: string;
+}) {
+  const { data } = await api.post<{ sale: WastageSale }>(
+    "/wastage-sales",
+    body,
+  );
+  return data.sale;
+}
+
+export async function deleteWastageSale(id: string) {
+  await api.delete(`/wastage-sales/${id}`);
+}
+
+import {
+  cachedGet,
+  invalidateReference,
+  referenceKey,
+} from "@/lib/reference-cache";
 import type {
   BatchCosts,
   BatchExpense,
@@ -17,7 +59,9 @@ export async function listProducts(params?: {
 }) {
   // Reference data — shared across screens and the voice resolver.
   return cachedGet(referenceKey("products", params), async () => {
-    const { data } = await api.get<{ products: Product[] }>("/products", { params });
+    const { data } = await api.get<{ products: Product[] }>("/products", {
+      params,
+    });
     return data.products;
   });
 }
@@ -27,7 +71,8 @@ export async function createProduct(body: Partial<Product>) {
   invalidateReference("products");
   const { data } = await api.post<{ product: Product }>("/products", body);
   if (typeof window !== "undefined") {
-    const { scheduleVoiceModelRetrain } = await import("@/lib/voice/voice-model");
+    const { scheduleVoiceModelRetrain } =
+      await import("@/lib/voice/voice-model");
     scheduleVoiceModelRetrain();
   }
   return data.product;
@@ -36,9 +81,13 @@ export async function createProduct(body: Partial<Product>) {
 export async function updateProduct(id: string, body: Partial<Product>) {
   // Writes change this list — drop the shared reference cache.
   invalidateReference("products");
-  const { data } = await api.patch<{ product: Product }>(`/products/${id}`, body);
+  const { data } = await api.patch<{ product: Product }>(
+    `/products/${id}`,
+    body,
+  );
   if (typeof window !== "undefined") {
-    const { scheduleVoiceModelRetrain } = await import("@/lib/voice/voice-model");
+    const { scheduleVoiceModelRetrain } =
+      await import("@/lib/voice/voice-model");
     scheduleVoiceModelRetrain();
   }
   return data.product;
@@ -49,7 +98,8 @@ export async function deleteProduct(id: string) {
   invalidateReference("products");
   await api.delete(`/products/${id}`);
   if (typeof window !== "undefined") {
-    const { scheduleVoiceModelRetrain } = await import("@/lib/voice/voice-model");
+    const { scheduleVoiceModelRetrain } =
+      await import("@/lib/voice/voice-model");
     scheduleVoiceModelRetrain();
   }
 }
@@ -84,22 +134,30 @@ export type ListBatchesParams = {
  * Paginated production list. Returns rows plus the page metadata the server
  * now sends, so the UI can show "N of M" instead of a silently clipped list.
  */
-export async function listBatchesPage(params?: ListBatchesParams, signal?: AbortSignal) {
-  const { data } = await api.get<{ batches: ProductionBatch[]; page?: PageMeta }>(
-    "/production",
-    { params, signal }
-  );
+export async function listBatchesPage(
+  params?: ListBatchesParams,
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{
+    batches: ProductionBatch[];
+    page?: PageMeta;
+  }>("/production", { params, signal });
   return { batches: data.batches, page: data.page };
 }
 
 /** Rows only — kept for callers that do not care about paging. */
-export async function listBatches(params?: ListBatchesParams, signal?: AbortSignal) {
+export async function listBatches(
+  params?: ListBatchesParams,
+  signal?: AbortSignal,
+) {
   const { batches } = await listBatchesPage(params, signal);
   return batches;
 }
 
 export async function getBatch(id: string) {
-  const { data } = await api.get<{ batch: ProductionBatch }>(`/production/${id}`);
+  const { data } = await api.get<{ batch: ProductionBatch }>(
+    `/production/${id}`,
+  );
   return data.batch;
 }
 
@@ -137,7 +195,10 @@ export async function createBatch(body: {
   batchNo?: string;
   isRework?: boolean;
 }) {
-  const { data } = await api.post<{ batch: ProductionBatch }>("/production", body);
+  const { data } = await api.post<{ batch: ProductionBatch }>(
+    "/production",
+    body,
+  );
   return data.batch;
 }
 
@@ -151,7 +212,7 @@ export async function updateProduce(
     materialType?: "scrap" | "daig";
     productionDate?: string;
     notes?: string;
-  }
+  },
 ) {
   const { data } = await api.patch<{
     batch: ProductionBatch & {
@@ -172,25 +233,37 @@ export async function deleteBatch(id: string) {
   await api.delete(`/production/${id}`);
 }
 
-export async function shiftProductionDates(ids: string[], productionDate: string) {
+export async function shiftProductionDates(
+  ids: string[],
+  productionDate: string,
+) {
   const { data } = await api.post<{ updated: number; productionDate: string }>(
     "/production/shift-date",
-    { ids, productionDate }
+    { ids, productionDate },
   );
   return data;
 }
 
 export async function deleteBatches(ids: string[]) {
-  const { data } = await api.post<{ removed: number }>("/production/remove-many", { ids });
+  const { data } = await api.post<{ removed: number }>(
+    "/production/remove-many",
+    { ids },
+  );
   return data;
 }
 
-export async function getProductionReport(params?: {
-  dateFrom?: string;
-  dateTo?: string;
-  family?: string;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: ProductionReport }>("/production/reports", { signal, params });
+export async function getProductionReport(
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    family?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: ProductionReport }>(
+    "/production/reports",
+    { signal, params },
+  );
   return data.report;
 }
 
@@ -233,11 +306,12 @@ export type ProductProductionReport = {
 
 export async function getProductProductionReport(
   productId: string,
-  params?: { dateFrom?: string; dateTo?: string }, signal?: AbortSignal
+  params?: { dateFrom?: string; dateTo?: string },
+  signal?: AbortSignal,
 ) {
   const { data } = await api.get<{ report: ProductProductionReport }>(
     `/production/reports/products/${productId}`,
-    { signal, params }
+    { signal, params },
   );
   return data.report;
 }
@@ -248,13 +322,15 @@ export async function getProductionMeta() {
 }
 
 export async function getBatchCosts(batchId: string) {
-  const { data } = await api.get<{ costs: BatchCosts }>(`/production/${batchId}/costs`);
+  const { data } = await api.get<{ costs: BatchCosts }>(
+    `/production/${batchId}/costs`,
+  );
   return data.costs;
 }
 
 export async function listBatchExpenses(batchId: string) {
   const { data } = await api.get<{ expenses: BatchExpense[] }>(
-    `/production/${batchId}/expenses`
+    `/production/${batchId}/expenses`,
   );
   return data.expenses;
 }
@@ -267,11 +343,11 @@ export async function createBatchExpense(
     amount: number;
     expenseDate: string;
     notes?: string;
-  }
+  },
 ) {
   const { data } = await api.post<{ expense: BatchExpense }>(
     `/production/${batchId}/expenses`,
-    body
+    body,
   );
   return data.expense;
 }
@@ -280,12 +356,18 @@ export async function deleteBatchExpense(batchId: string, expenseId: string) {
   await api.delete(`/production/${batchId}/expenses/${expenseId}`);
 }
 
-export async function getCostReport(params?: {
-  dateFrom?: string;
-  dateTo?: string;
-  batch?: string;
-}, signal?: AbortSignal) {
-  const { data } = await api.get<{ report: CostReport }>("/production/cost-reports", { signal, params });
+export async function getCostReport(
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    batch?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.get<{ report: CostReport }>(
+    "/production/cost-reports",
+    { signal, params },
+  );
   return data.report;
 }
 
