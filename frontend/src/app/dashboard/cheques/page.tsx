@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -36,7 +36,13 @@ import { calendarDay, todayInput } from "@/lib/date-range";
 import { instrumentIsDue, instrumentIsOverdue } from "@/lib/party-instruments";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -160,9 +166,7 @@ export default function ChequesPage() {
   const [loading, setLoading] = useState(true);
 
   const [tab, setTab] = useState<StatusTab>("pending");
-  const [kindFilter, setKindFilter] = useState<"" | "cheque" | "promise">(
-    "cheque",
-  );
+  const [kindFilter, setKindFilter] = useState<"" | "cheque" | "promise">("");
   const [partyFilter, setPartyFilter] = useState("");
   const [partyFilterSearch, setPartyFilterSearch] = useState("");
   const [partyFilterOpen, setPartyFilterOpen] = useState(false);
@@ -174,6 +178,7 @@ export default function ChequesPage() {
   const [partySearch, setPartySearch] = useState("");
   const [partyPickerOpen, setPartyPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const addFormRef = useRef<HTMLDivElement>(null);
 
   const [receiving, setReceiving] = useState<CustomerInstrument | null>(null);
   const [receiveDate, setReceiveDate] = useState(todayInput());
@@ -316,6 +321,12 @@ export default function ChequesPage() {
     setPartyPickerOpen(false);
     setForm({ ...emptyForm(), customerId: partyFilter });
     setFormOpen(true);
+    window.setTimeout(() => {
+      addFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 50);
   }
 
   function openEdit(i: CustomerInstrument) {
@@ -335,7 +346,7 @@ export default function ChequesPage() {
     setFormOpen(true);
   }
 
-  async function saveForm() {
+  async function saveForm(addAnother = false) {
     const amount = Number(form.amount);
     if (!form.customerId) {
       toast.error("Select a party.");
@@ -373,7 +384,14 @@ export default function ChequesPage() {
           form.kind === "cheque" ? "Cheque added." : "Promise added.",
         );
       }
-      setFormOpen(false);
+      if (addAnother && !editing) {
+        const partyId = form.customerId;
+        setForm({ ...emptyForm(), customerId: partyId });
+        setPartySearch("");
+        setPartyPickerOpen(false);
+      } else {
+        setFormOpen(false);
+      }
       await load({ silent: true });
     } catch (err) {
       toast.error(apiError(err, "Could not save cheque."));
@@ -469,6 +487,15 @@ export default function ChequesPage() {
 
   const cards = [
     {
+      id: "all" as const,
+      label: "Total cheques & promises",
+      count: instruments.length,
+      total: roundMoney(
+        instruments.reduce((sum, i) => sum + (i.amount || 0), 0),
+      ),
+      tone: "text-primary",
+    },
+    {
       id: "pending" as const,
       label: "Pending in hand",
       ...summary.pending,
@@ -510,7 +537,7 @@ export default function ChequesPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         {cards.map((c) => (
           <button
             key={c.id}
@@ -840,181 +867,209 @@ export default function ChequesPage() {
         </Card>
       )}
 
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent showCloseButton className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit cheque" : "Add cheque"}</DialogTitle>
-            <DialogDescription>
-              A cheque stays pending until it is received into the party account
-              or transferred to a supplier.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label>Party</Label>
-              <div className="relative">
-                <button
-                  type="button"
-                  disabled={Boolean(editing)}
-                  className={`${SELECT_CLASS} flex items-center justify-between text-start disabled:cursor-not-allowed disabled:opacity-60`}
-                  onClick={() => setPartyPickerOpen((open) => !open)}
-                >
-                  <span
-                    className={
-                      form.customerId
-                        ? "text-foreground"
-                        : "text-muted-foreground"
-                    }
-                  >
-                    {selectedPartyName()}
-                  </span>
-                  <span className="text-muted-foreground">⌄</span>
-                </button>
-                {partyPickerOpen && !editing ? (
-                  <div className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-border bg-popover p-2 shadow-lg">
-                    <Input
-                      autoFocus
-                      value={partySearch}
-                      onChange={(e) => setPartySearch(e.target.value)}
-                      placeholder="Type to search party…"
-                      className="mb-2 h-9"
-                    />
-                    <div className="max-h-56 overflow-y-auto">
-                      {filteredPartyOptions.length === 0 ? (
-                        <p className="px-2 py-3 text-sm text-muted-foreground">
-                          No party found.
-                        </p>
-                      ) : (
-                        filteredPartyOptions.map((c) => (
-                          <button
-                            key={c._id}
-                            type="button"
-                            className={`block w-full rounded-md px-2 py-2 text-start text-sm hover:bg-muted ${form.customerId === c._id ? "bg-muted font-medium" : ""}`}
-                            onClick={() => {
-                              setForm((f) => ({ ...f, customerId: c._id }));
-                              setPartySearch("");
-                              setPartyPickerOpen(false);
-                            }}
-                          >
-                            {c.name}
-                            {c.phone ? (
-                              <span className="ms-2 text-xs text-muted-foreground">
-                                {c.phone}
-                              </span>
-                            ) : null}
-                          </button>
-                        ))
-                      )}
+      <div ref={addFormRef} className="scroll-mt-4">
+        {formOpen ? (
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle>
+                  {editing
+                    ? "Edit cheque or promise"
+                    : "Add cheques and promises"}
+                </CardTitle>
+                <CardDescription>
+                  Add multiple cheques or promises for the selected party
+                  without reopening a dialog.
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFormOpen(false)}
+              >
+                Close
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <div className="grid gap-3">
+                <div className="grid gap-1.5">
+                  <Label>Party</Label>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      disabled={Boolean(editing)}
+                      className={`${SELECT_CLASS} flex items-center justify-between text-start disabled:cursor-not-allowed disabled:opacity-60`}
+                      onClick={() => setPartyPickerOpen((open) => !open)}
+                    >
+                      <span
+                        className={
+                          form.customerId
+                            ? "text-foreground"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        {selectedPartyName()}
+                      </span>
+                      <span className="text-muted-foreground">⌄</span>
+                    </button>
+                    {partyPickerOpen && !editing ? (
+                      <div className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-border bg-popover p-2 shadow-lg">
+                        <Input
+                          autoFocus
+                          value={partySearch}
+                          onChange={(e) => setPartySearch(e.target.value)}
+                          placeholder="Type to search party…"
+                          className="mb-2 h-9"
+                        />
+                        <div className="max-h-56 overflow-y-auto">
+                          {filteredPartyOptions.length === 0 ? (
+                            <p className="px-2 py-3 text-sm text-muted-foreground">
+                              No party found.
+                            </p>
+                          ) : (
+                            filteredPartyOptions.map((c) => (
+                              <button
+                                key={c._id}
+                                type="button"
+                                className={`block w-full rounded-md px-2 py-2 text-start text-sm hover:bg-muted ${form.customerId === c._id ? "bg-muted font-medium" : ""}`}
+                                onClick={() => {
+                                  setForm((f) => ({ ...f, customerId: c._id }));
+                                  setPartySearch("");
+                                  setPartyPickerOpen(false);
+                                }}
+                              >
+                                {c.name}
+                                {c.phone ? (
+                                  <span className="ms-2 text-xs text-muted-foreground">
+                                    {c.phone}
+                                  </span>
+                                ) : null}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="flex h-9 overflow-hidden rounded-lg border border-input">
+                  {(["cheque", "promise"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`flex-1 px-3 text-sm capitalize ${
+                        form.kind === k
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground"
+                      }`}
+                      onClick={() => setForm((f) => ({ ...f, kind: k }))}
+                    >
+                      {k}
+                    </button>
+                  ))}
+                </div>
+                {form.kind === "cheque" ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label>Cheque no</Label>
+                      <Input
+                        value={form.chequeNo}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, chequeNo: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label>Bank</Label>
+                      <Input
+                        value={form.bank}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, bank: e.target.value }))
+                        }
+                      />
                     </div>
                   </div>
                 ) : null}
+                <div className="grid gap-1.5">
+                  <Label>Amount</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.amount}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, amount: e.target.value }))
+                    }
+                    className="font-data text-base"
+                    placeholder="0"
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-1.5">
+                    <Label>Received from party on</Label>
+                    <Input
+                      type="date"
+                      value={form.recordedDate}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, recordedDate: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label>
+                      {form.kind === "promise"
+                        ? "Promise due date"
+                        : "Cheque date"}
+                    </Label>
+                    <Input
+                      type="date"
+                      value={form.dueDate}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, dueDate: e.target.value }))
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Notes</Label>
+                  <Input
+                    value={form.notes}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, notes: e.target.value }))
+                    }
+                  />
+                </div>
               </div>
-            </div>
-            <div className="flex h-9 overflow-hidden rounded-lg border border-input">
-              {(["cheque", "promise"] as const).map((k) => (
-                <button
-                  key={k}
+              <div className="mt-4 flex flex-wrap justify-end gap-2 border-t pt-4">
+                <Button
                   type="button"
-                  className={`flex-1 px-3 text-sm capitalize ${
-                    form.kind === k
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground"
-                  }`}
-                  onClick={() => setForm((f) => ({ ...f, kind: k }))}
+                  variant="outline"
+                  onClick={() => setFormOpen(false)}
                 >
-                  {k}
-                </button>
-              ))}
-            </div>
-            {form.kind === "cheque" ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="grid gap-1.5">
-                  <Label>Cheque no</Label>
-                  <Input
-                    value={form.chequeNo}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, chequeNo: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label>Bank</Label>
-                  <Input
-                    value={form.bank}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, bank: e.target.value }))
-                    }
-                  />
-                </div>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving || Boolean(editing)}
+                  onClick={() => void saveForm(true)}
+                >
+                  {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+                  Save & add another
+                </Button>
+                <Button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void saveForm(false)}
+                >
+                  {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+                  Save
+                </Button>
               </div>
-            ) : null}
-            <div className="grid gap-1.5">
-              <Label>Amount</Label>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                value={form.amount}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, amount: e.target.value }))
-                }
-                className="font-data text-base"
-                placeholder="0"
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5">
-                <Label>Received from party on</Label>
-                <Input
-                  type="date"
-                  value={form.recordedDate}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, recordedDate: e.target.value }))
-                  }
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label>
-                  {form.kind === "promise" ? "Promise due date" : "Cheque date"}
-                </Label>
-                <Input
-                  type="date"
-                  value={form.dueDate}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, dueDate: e.target.value }))
-                  }
-                />
-              </div>
-            </div>
-            <div className="grid gap-1.5">
-              <Label>Notes</Label>
-              <Input
-                value={form.notes}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, notes: e.target.value }))
-                }
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setFormOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={saving}
-              onClick={() => void saveForm()}
-            >
-              {saving ? <Loader2 className="size-4 animate-spin" /> : null}
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </CardContent>
+          </Card>
+        ) : null}
+      </div>
 
       <Dialog
         open={Boolean(receiving)}
