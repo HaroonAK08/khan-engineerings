@@ -1127,8 +1127,10 @@ function mergeProductionMarginReports(parts, { from, to }) {
     unitsSold: 0,
     hubSales: 0,
     drumSales: 0,
+    otherSales: 0,
     hubUnits: 0,
     drumUnits: 0,
+    otherUnits: 0,
     builtyCount: 0,
     profit: 0,
     hubFinishedKg: 0,
@@ -1192,8 +1194,10 @@ function mergeProductionMarginReports(parts, { from, to }) {
       "unitsSold",
       "hubSales",
       "drumSales",
+      "otherSales",
       "hubUnits",
       "drumUnits",
+      "otherUnits",
       "builtyCount",
       "profit",
       "hubFinishedKg",
@@ -1330,6 +1334,8 @@ function mergeProductionMarginReports(parts, { from, to }) {
   summary.drumSales = roundMoney(summary.drumSales);
   summary.hubUnits = Math.round(summary.hubUnits || 0);
   summary.drumUnits = Math.round(summary.drumUnits || 0);
+  summary.otherSales = roundMoney(summary.otherSales || 0);
+  summary.otherUnits = Math.round(summary.otherUnits || 0);
   summary.builtyCount = Math.round(summary.builtyCount || 0);
   summary.profit = roundMoney(summary.profit);
   summary.hubFinishedKg = roundKg(summary.hubFinishedKg);
@@ -1774,6 +1780,8 @@ async function computeProductionMarginForPeriod(query = {}) {
     return {
       byProduct,
       hubSales: roundMoney(byFamily.hub.revenue),
+      otherSales: roundMoney(byFamily.other.revenue),
+      otherUnits: byFamily.other.units,
       drumSales: roundMoney(byFamily.drum.revenue),
       hubUnits: byFamily.hub.units,
       drumUnits: byFamily.drum.units,
@@ -2576,6 +2584,8 @@ async function computeProductionMarginForPeriod(query = {}) {
       sellValue: totalSellValue,
       unitsSold: periodSalesAgg.totalUnits,
       hubSales: periodSalesAgg.hubSales,
+      otherSales: periodSalesAgg.otherSales,
+      otherUnits: periodSalesAgg.otherUnits,
       drumSales: periodSalesAgg.drumSales,
       hubUnits: periodSalesAgg.hubUnits,
       drumUnits: periodSalesAgg.drumUnits,

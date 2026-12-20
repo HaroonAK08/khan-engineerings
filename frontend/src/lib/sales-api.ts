@@ -192,13 +192,19 @@ export type SalesReport = {
   totals: {
     orderCount: number;
     totalSales: number;
+    grossSales?: number;
+    salesReturns?: number;
+    grossUnits?: number;
+    returnedUnits?: number;
     totalPaid: number;
     outstanding: number;
     hubUnits?: number;
     drumUnits?: number;
+    otherUnits?: number;
     totalUnits?: number;
     hubSales?: number;
     drumSales?: number;
+    otherSales?: number;
     partyCount?: number;
     groupCount?: number;
   };
@@ -255,7 +261,7 @@ export type SalesReport = {
   byProduct?: Array<{
     productId: string;
     name: string;
-    family: "hub" | "drum";
+    family: "hub" | "drum" | "other";
     quantity: number;
     avgUnitPrice: number;
     revenue: number;

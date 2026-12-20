@@ -943,7 +943,7 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
           hubUnits: {
             $sum: {
               $cond: [
-                { $ne: [{ $ifNull: ["$productDoc.family", "hub"] }, "drum"] },
+                { $eq: [{ $ifNull: ["$productDoc.family", "hub"] }, "hub"] },
                 "$items.quantity",
                 0,
               ],
@@ -954,14 +954,24 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
               $cond: [{ $eq: ["$productDoc.family", "drum"] }, "$items.quantity", 0],
             },
           },
+          otherUnits: {
+            $sum: {
+              $cond: [{ $eq: ["$productDoc.family", "other"] }, "$items.quantity", 0],
+            },
+          },
           totalUnits: { $sum: "$items.quantity" },
           hubSales: {
             $sum: {
               $cond: [
-                { $ne: [{ $ifNull: ["$productDoc.family", "hub"] }, "drum"] },
+                { $eq: [{ $ifNull: ["$productDoc.family", "hub"] }, "hub"] },
                 "$items.netLineTotal",
                 0,
               ],
+            },
+          },
+          otherSales: {
+            $sum: {
+              $cond: [{ $eq: ["$productDoc.family", "other"] }, "$items.netLineTotal", 0],
             },
           },
           drumSales: {
@@ -1019,13 +1029,22 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
 
   const records = allBuilties.map(mapBuiltyRow);
   const unpaidInvoices = outstanding.map(mapBuiltyRow);
+
+  // Net of returns: subtract claims (same rule as the dashboard Production Cost & Profit).
+  const claimsPeriod = await require("../claims/claim.service").summarizePeriod(
+    match.builtyDate?.$gte,
+    match.builtyDate?.$lte,
+    { customer: match.customer }
+  );
   const t = totals[0] || { orderCount: 0, totalSales: 0, totalPaid: 0, outstanding: 0 };
   const units = unitTotals[0] || {
     hubUnits: 0,
     drumUnits: 0,
+    otherUnits: 0,
     totalUnits: 0,
     hubSales: 0,
     drumSales: 0,
+    otherSales: 0,
   };
 
   const topCustomers = byCustomer.map((row) => ({
@@ -1066,7 +1085,33 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     .filter((g) => Boolean(g.groupId))
     .sort((a, b) => b.totalSales - a.totalSales);
 
-  const byProduct = (byProductRows || []).map((row) => {
+  const grossByProduct = new Map(
+    (byProductRows || []).map((row) => [
+      row._id ? String(row._id) : "",
+      {
+        name: row.name || "Unknown",
+        family: row.family,
+        quantity: Number(row.quantity) || 0,
+        revenue: Number(row.revenue) || 0,
+      },
+    ])
+  );
+  for (const [pid, c] of Object.entries(claimsPeriod.byProduct || {})) {
+    const cur = grossByProduct.get(pid) || {
+      name: c.name || "Unknown",
+      family: c.family,
+      quantity: 0,
+      revenue: 0,
+    };
+    cur.quantity -= c.units || 0;
+    cur.revenue -= c.refund || 0;
+    grossByProduct.set(pid, cur);
+  }
+  const netProductRows = [...grossByProduct.entries()]
+    .map(([id, r]) => ({ _id: id, ...r }))
+    .sort((a, b) => b.revenue - a.revenue || String(a.name).localeCompare(String(b.name)));
+
+  const byProduct = netProductRows.map((row) => {
     const quantity = Number(row.quantity) || 0;
     const revenue = roundMoney(row.revenue || 0);
     return {
@@ -1085,14 +1130,38 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     party: partyMeta,
     totals: {
       orderCount: t.orderCount,
-      totalSales: roundMoney(t.totalSales || 0),
+      // Net sales and returns are built from the same per-product figures as the
+      // dashboard (not the claim header total), so both pages always agree.
+      totalSales: roundMoney(
+        (units.hubSales || 0) -
+          (claimsPeriod.hubRefund || 0) +
+          (units.drumSales || 0) -
+          (claimsPeriod.drumRefund || 0) +
+          (units.otherSales || 0) -
+          (claimsPeriod.otherRefund || 0)
+      ),
+      grossSales: roundMoney(t.totalSales || 0),
+      salesReturns: roundMoney(
+        (claimsPeriod.hubRefund || 0) +
+          (claimsPeriod.drumRefund || 0) +
+          (claimsPeriod.otherRefund || 0)
+      ),
       totalPaid: roundMoney(t.totalPaid || 0),
       outstanding: roundMoney(t.outstanding || 0),
-      hubUnits: Number(units.hubUnits || 0),
-      drumUnits: Number(units.drumUnits || 0),
-      totalUnits: Number(units.totalUnits || 0),
-      hubSales: roundMoney(units.hubSales || 0),
-      drumSales: roundMoney(units.drumSales || 0),
+      hubUnits: Number(units.hubUnits || 0) - claimsPeriod.hubUnits,
+      drumUnits: Number(units.drumUnits || 0) - claimsPeriod.drumUnits,
+      otherUnits: Number(units.otherUnits || 0) - (claimsPeriod.otherUnits || 0),
+      totalUnits:
+        Number(units.totalUnits || 0) -
+        claimsPeriod.hubUnits -
+        claimsPeriod.drumUnits -
+        (claimsPeriod.otherUnits || 0),
+      grossUnits: Number(units.totalUnits || 0),
+      returnedUnits:
+        claimsPeriod.hubUnits + claimsPeriod.drumUnits + (claimsPeriod.otherUnits || 0),
+      hubSales: roundMoney((units.hubSales || 0) - (claimsPeriod.hubRefund || 0)),
+      drumSales: roundMoney((units.drumSales || 0) - (claimsPeriod.drumRefund || 0)),
+      otherSales: roundMoney((units.otherSales || 0) - (claimsPeriod.otherRefund || 0)),
       partyCount: topCustomers.length,
       groupCount: byGroup.length,
     },
@@ -1132,11 +1201,17 @@ function emptySalesReport(dateFrom, dateTo, groupMeta, partyMeta) {
       totalSales: 0,
       totalPaid: 0,
       outstanding: 0,
+      grossSales: 0,
+      salesReturns: 0,
+      grossUnits: 0,
+      returnedUnits: 0,
       hubUnits: 0,
       drumUnits: 0,
+      otherUnits: 0,
       totalUnits: 0,
       hubSales: 0,
       drumSales: 0,
+      otherSales: 0,
       partyCount: 0,
       groupCount: 0,
     },

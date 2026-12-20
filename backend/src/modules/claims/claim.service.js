@@ -777,15 +777,16 @@ async function remove(id) {
   return { ok: true };
 }
 
-async function summarizePeriod(from, to) {
+async function summarizePeriod(from, to, { customer } = {}) {
   const filter = { status: { $ne: "cancelled" } };
+  if (customer) filter.customer = customer;
   if (from || to) {
     filter.claimDate = {};
     if (from) filter.claimDate.$gte = from;
     if (to) filter.claimDate.$lte = to;
   }
   const claims = await Claim.find(filter)
-    .populate("items.product", "family")
+    .populate("items.product", "family name")
     .lean();
 
   const byProduct = {};
@@ -794,6 +795,8 @@ async function summarizePeriod(from, to) {
   let drumRefund = 0;
   let hubUnits = 0;
   let drumUnits = 0;
+  let otherRefund = 0;
+  let otherUnits = 0;
 
   for (const claim of claims) {
     const header = roundMoney(claim.refundAmount || 0);
@@ -804,16 +807,18 @@ async function summarizePeriod(from, to) {
     for (const item of claim.items || []) {
       const pid = productIdOf(item.product);
       if (!pid) continue;
-      const family =
-        item.product && typeof item.product === "object" && item.product.family === "drum"
-          ? "drum"
-          : "hub";
+      const rawFamily =
+        item.product && typeof item.product === "object" ? item.product.family : "";
+      const family = rawFamily === "drum" || rawFamily === "other" ? rawFamily : "hub";
       const qty = Number(item.quantity) || 0;
       let refund = Number(item.refundAmount) || 0;
       if (header > 0 && lineSum > 0 && Math.abs(header - lineSum) > 0.009) {
         refund = roundMoney((refund / lineSum) * header);
       }
-      const row = byProduct[pid] || { refund: 0, units: 0, family };
+      const row = byProduct[pid] || { refund: 0, units: 0, family, name: "" };
+      if (item.product && typeof item.product === "object" && item.product.name) {
+        row.name = item.product.name;
+      }
       row.refund = roundMoney(row.refund + refund);
       row.units += qty;
       row.family = family;
@@ -821,6 +826,9 @@ async function summarizePeriod(from, to) {
       if (family === "drum") {
         drumRefund = roundMoney(drumRefund + refund);
         drumUnits += qty;
+      } else if (family === "other") {
+        otherRefund = roundMoney(otherRefund + refund);
+        otherUnits += qty;
       } else {
         hubRefund = roundMoney(hubRefund + refund);
         hubUnits += qty;
@@ -832,8 +840,10 @@ async function summarizePeriod(from, to) {
     totalRefund: roundMoney(totalRefund),
     hubRefund: roundMoney(hubRefund),
     drumRefund: roundMoney(drumRefund),
+    otherRefund: roundMoney(otherRefund),
     hubUnits,
     drumUnits,
+    otherUnits,
     byProduct,
     count: claims.length,
   };

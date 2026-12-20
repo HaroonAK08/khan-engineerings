@@ -135,14 +135,21 @@ export default function SalesReportsHubPage() {
     () => byProduct.filter((p) => p.family === "drum"),
     [byProduct]
   );
+  const otherProducts = useMemo(
+    () => byProduct.filter((p) => p.family === "other"),
+    [byProduct]
+  );
 
   function renderItemsSoldTable(
-    family: "hub" | "drum",
+    family: "hub" | "drum" | "other",
     rows: NonNullable<SalesReport["byProduct"]>
   ) {
-    const title = family === "hub" ? t("prod.hub") : t("prod.drum");
+    if (family === "other" && rows.length === 0) return null;
+    const title =
+      family === "hub" ? t("prod.hub") : family === "drum" ? t("prod.drum") : t("prod.other");
+    const headerBg =
+      family === "drum" ? "bg-yellow-300" : family === "other" ? "bg-slate-500" : "bg-sky-600";
     const isDrum = family === "drum";
-    const headerBg = isDrum ? "bg-yellow-300" : "bg-sky-600";
     const headerText = isDrum ? "text-yellow-950" : "text-white";
     const totals = rows.reduce(
       (acc, p) => {
@@ -336,46 +343,67 @@ export default function SalesReportsHubPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            {[
-              { label: t("salesReports.sales"), value: formatMoney(report.totals.totalSales) },
-              {
-                label: t("salesReportsHub.hubSales"),
-                value: formatMoney(report.totals.hubSales ?? 0),
-              },
-              {
-                label: t("salesReportsHub.drumSales"),
-                value: formatMoney(report.totals.drumSales ?? 0),
-              },
-              { label: t("salesReports.collected"), value: formatMoney(report.totals.totalPaid) },
-              { label: t("dash.outstanding"), value: formatMoney(report.totals.outstanding) },
-              {
-                label: t("salesReportsHub.hubUnits"),
-                value: String(Math.round(report.totals.hubUnits ?? 0)),
-              },
-              {
-                label: t("salesReportsHub.drumUnits"),
-                value: String(Math.round(report.totals.drumUnits ?? 0)),
-              },
-              {
-                label: t("salesReportsHub.totalUnits"),
-                value: String(Math.round(report.totals.totalUnits ?? 0)),
-              },
-            ].map((s) => (
-              <Card key={s.label} className="py-0">
-                <CardContent className="p-4">
-                  <p className="font-data text-[10px] tracking-wider text-muted-foreground uppercase">
-                    {s.label}
-                  </p>
-                  <p className="font-data mt-1 text-xl">{s.value}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          {(() => {
+            const tt = report.totals;
+            const otherUnits = Math.round(tt.otherUnits ?? 0);
+            const otherSales = tt.otherSales ?? 0;
+            const mainSales = (tt.totalSales ?? 0) - otherSales;
+            const mainUnits = Math.round((tt.totalUnits ?? 0) - otherUnits);
+            const renderCards = (cards: { label: string; value: string }[]) => (
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                {cards.map((s) => (
+                  <Card key={s.label} className="py-0">
+                    <CardContent className="p-4">
+                      <p className="font-data text-[10px] tracking-wider text-muted-foreground uppercase">
+                        {s.label}
+                      </p>
+                      <p className="font-data mt-1 text-xl">{s.value}</p>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            );
+            return (
+              <>
+                <div className="flex flex-col gap-2">
+                  <p className="text-nameplate text-sm">{t("salesReportsHub.mainSection")}</p>
+                  {renderCards([
+                    { label: t("salesReportsHub.netSales"), value: formatMoney(mainSales) },
+                    { label: t("salesReportsHub.hubSales"), value: formatMoney(tt.hubSales ?? 0) },
+                    { label: t("salesReportsHub.drumSales"), value: formatMoney(tt.drumSales ?? 0) },
+                    { label: t("salesReportsHub.returns"), value: formatMoney(tt.salesReturns ?? 0) },
+                    { label: t("salesReportsHub.hubUnits"), value: String(Math.round(tt.hubUnits ?? 0)) },
+                    { label: t("salesReportsHub.drumUnits"), value: String(Math.round(tt.drumUnits ?? 0)) },
+                    { label: t("salesReportsHub.totalUnits"), value: String(mainUnits) },
+                    { label: t("salesReports.collected"), value: formatMoney(tt.totalPaid) },
+                    { label: t("dash.outstanding"), value: formatMoney(tt.outstanding) },
+                  ])}
+                </div>
+                {otherUnits !== 0 || otherSales !== 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-nameplate text-sm">{t("salesReportsHub.otherSection")}</p>
+                    {renderCards([
+                      { label: t("salesReportsHub.otherUnits"), value: String(otherUnits) },
+                      { label: t("salesReportsHub.otherSales"), value: formatMoney(otherSales) },
+                      {
+                        label: t("salesReportsHub.allSales"),
+                        value: formatMoney(tt.totalSales ?? 0),
+                      },
+                      {
+                        label: t("salesReportsHub.allUnits"),
+                        value: String(Math.round(tt.totalUnits ?? 0)),
+                      },
+                    ])}
+                  </div>
+                ) : null}
+              </>
+            );
+          })()}
 
           <div className="flex flex-col gap-4">
             {renderItemsSoldTable("hub", hubProducts)}
             {renderItemsSoldTable("drum", drumProducts)}
+            {renderItemsSoldTable("other", otherProducts)}
           </div>
 
           {view === "group" && !drilledParty ? (

@@ -840,8 +840,12 @@ export default function ProductionMarginPage() {
               {
                 label: t("prodMargin.sellValue"),
                 value: formatMoney(summary.sellValue),
-                hint: t("prodMargin.sellCountHint", {
-                  units: String(summary.unitsSold ?? 0),
+                hint: t("prodMargin.unitsBreakdown", {
+                  total: String(summary.unitsSold ?? 0),
+                  all: String((summary.unitsSold ?? 0) + (summary.otherUnits ?? 0)),
+                  hub: String(summary.hubUnits ?? 0),
+                  drum: String(summary.drumUnits ?? 0),
+                  other: String(summary.otherUnits ?? 0),
                   builties: String(summary.builtyCount ?? 0),
                 }),
                 accent: "bg-chart-3",

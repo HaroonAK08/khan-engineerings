@@ -253,6 +253,8 @@ export type ProductionMarginReport = {
     drumSales?: number;
     hubUnits?: number;
     drumUnits?: number;
+    otherSales?: number;
+    otherUnits?: number;
     builtyCount?: number;
     hubFinishedKg?: number;
     drumFinishedKg?: number;
