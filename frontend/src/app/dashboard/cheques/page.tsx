@@ -32,7 +32,7 @@ import {
 } from "@/lib/sales-api";
 import type { Supplier } from "@/types/materials";
 import { confirmAction } from "@/lib/confirm-action";
-import { calendarDay, todayInput } from "@/lib/date-range";
+import { calendarDay, thisMonthRange, todayInput } from "@/lib/date-range";
 import { instrumentIsDue, instrumentIsOverdue } from "@/lib/party-instruments";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HorizontalScroll } from "@/components/ui/horizontal-scroll";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -66,11 +67,27 @@ import {
 type StatusTab = "pending" | "due" | "transferred" | "received" | "all";
 
 const TABS: Array<{ id: StatusTab; label: string }> = [
-  { id: "pending", label: "Pending" },
-  { id: "due", label: "Due / overdue" },
-  { id: "transferred", label: "Transferred" },
+  { id: "pending", label: "In hand" },
+  { id: "due", label: "Due now" },
+  { id: "transferred", label: "Given to suppliers" },
   { id: "received", label: "Received" },
   { id: "all", label: "All" },
+];
+
+type KindFilter = "" | "cheque" | "promise";
+
+const KINDS: Array<{ id: KindFilter; label: string }> = [
+  { id: "", label: "Cheques & promises" },
+  { id: "cheque", label: "Cheques only" },
+  { id: "promise", label: "Promises only" },
+];
+
+type DateField = "dueDate" | "recordedDate" | "settledDate";
+
+const DATE_FIELDS: Array<{ id: DateField; label: string }> = [
+  { id: "dueDate", label: "Cheque date (due)" },
+  { id: "recordedDate", label: "Date recorded" },
+  { id: "settledDate", label: "Date received / given" },
 ];
 
 const SELECT_CLASS =
@@ -103,7 +120,20 @@ function remainingOf(i: CustomerInstrument) {
 }
 
 function receivedOf(i: CustomerInstrument) {
+  // Cheques received before partial receipts existed have no receivedAmount
+  // saved; "received" always means the full amount came in.
+  if (i.status === "received") return roundMoney(i.receivedAmount || i.amount || 0);
   return roundMoney(Math.min(i.amount || 0, i.receivedAmount || 0));
+}
+
+/** YYYY-MM-DD of the chosen date, or "" when the cheque has no such date yet. */
+function dayOf(i: CustomerInstrument, field: DateField) {
+  if (field === "settledDate") {
+    return calendarDay(
+      i.status === "transferred" ? i.transfer?.transferDate : i.receivedDate,
+    );
+  }
+  return calendarDay(i[field]);
 }
 
 function customerOf(i: CustomerInstrument) {
@@ -184,11 +214,16 @@ export default function ChequesPage() {
   const [loading, setLoading] = useState(true);
 
   const [tab, setTab] = useState<StatusTab>("pending");
-  const [kindFilter, setKindFilter] = useState<"" | "cheque" | "promise">("");
+  const [kindFilter, setKindFilter] = useState<KindFilter>("");
   const [partyFilter, setPartyFilter] = useState("");
   const [partyFilterSearch, setPartyFilterSearch] = useState("");
   const [partyFilterOpen, setPartyFilterOpen] = useState(false);
   const [search, setSearch] = useState("");
+  // Local, and "all dates" by default: the shared range defaults to this month,
+  // which would hide overdue cheques from earlier months.
+  const [dateField, setDateField] = useState<DateField>("dueDate");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CustomerInstrument | null>(null);
@@ -235,15 +270,21 @@ export default function ChequesPage() {
     void load();
   }, [load]);
 
-  /** Summary is over the kind/party filter but ignores the status tab. */
+  /** Summary is over the kind/party/date filters but ignores the status tab. */
   const scoped = useMemo(
     () =>
-      instruments.filter(
-        (i) =>
-          (!kindFilter || i.kind === kindFilter) &&
-          (!partyFilter || customerOf(i).id === partyFilter),
-      ),
-    [instruments, kindFilter, partyFilter],
+      instruments.filter((i) => {
+        if (kindFilter && i.kind !== kindFilter) return false;
+        if (partyFilter && customerOf(i).id !== partyFilter) return false;
+        if (!dateFrom && !dateTo) return true;
+        const day = dayOf(i, dateField);
+        return (
+          Boolean(day) &&
+          (!dateFrom || day >= dateFrom) &&
+          (!dateTo || day <= dateTo)
+        );
+      }),
+    [instruments, kindFilter, partyFilter, dateField, dateFrom, dateTo],
   );
 
   const summary = useMemo(() => {
@@ -258,6 +299,8 @@ export default function ChequesPage() {
     const transferred = scoped.filter((i) => i.status === "transferred");
     const received = scoped.filter((i) => i.status === "received");
     return {
+      all: { count: scoped.length, total: sumOriginal(scoped) },
+      partReceived: sumReceived(pending),
       pending: { count: pending.length, total: sumRemaining(pending) },
       due: { count: due.length, total: sumRemaining(due) },
       transferred: {
@@ -576,39 +619,61 @@ export default function ChequesPage() {
     }
   }
 
+  const itemWord =
+    kindFilter === "cheque"
+      ? "cheque"
+      : kindFilter === "promise"
+        ? "promise"
+        : "entry";
+  const countLabel = (n: number) =>
+    `${n} ${n === 1 ? itemWord : itemWord === "entry" ? "entries" : `${itemWord}s`}`;
+
+  const today = todayInput();
+  const month = thisMonthRange();
+  const isAllDates = !dateFrom && !dateTo;
+  const isToday = dateFrom === today && dateTo === today;
+  const isThisMonth = dateFrom === month.from && dateTo === month.to;
+  const setRange = (from: string, to: string) => {
+    setDateFrom(from);
+    setDateTo(to);
+  };
+  const periodLabel = isAllDates
+    ? "All dates"
+    : `${DATE_FIELDS.find((f) => f.id === dateField)?.label}: ${
+        dateFrom ? formatDate(dateFrom) : "start"
+      } – ${dateTo ? formatDate(dateTo) : "onwards"}`;
+
   const cards = [
     {
-      id: "all" as const,
-      label: "Total cheques & promises",
-      count: instruments.length,
-      total: roundMoney(
-        instruments.reduce((sum, i) => sum + (i.amount || 0), 0),
-      ),
-      tone: "text-primary",
-    },
-    {
       id: "pending" as const,
-      label: "Pending in hand",
+      label: "In hand",
+      hint:
+        summary.partReceived > 0
+          ? `Still to collect. ${formatMoney(summary.partReceived)} already part-received.`
+          : "Not received or given to a supplier yet",
       ...summary.pending,
       tone: "",
     },
     {
       id: "due" as const,
-      label: "Due / overdue",
+      label: "Due now",
+      hint: "Part of In hand: date is today or has passed",
       ...summary.due,
       tone: summary.due.count > 0 ? "text-amber-700 dark:text-amber-400" : "",
     },
     {
-      id: "transferred" as const,
-      label: "Transferred to suppliers",
-      ...summary.transferred,
-      tone: "text-sky-700 dark:text-sky-400",
-    },
-    {
       id: "received" as const,
       label: "Received",
+      hint: "Full amount added to the party account",
       ...summary.received,
       tone: "text-emerald-700 dark:text-emerald-400",
+    },
+    {
+      id: "transferred" as const,
+      label: "Given to suppliers",
+      hint: "Cheques passed on to pay a supplier",
+      ...summary.transferred,
+      tone: "text-sky-700 dark:text-sky-400",
     },
   ];
 
@@ -616,10 +681,10 @@ export default function ChequesPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-nameplate text-xl">Cheques</h1>
+          <h1 className="text-nameplate text-xl">Cheques & promises</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Every party cheque in one place — receive it into the party account,
-            or pass it on to a supplier.
+            Cheques and payment promises from parties. Receive them into the
+            party account, or give a cheque to a supplier.
           </p>
         </div>
         <Button type="button" size="lg" className="gap-2" onClick={openAdd}>
@@ -628,29 +693,75 @@ export default function ChequesPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
-        {cards.map((c) => (
-          <button
-            key={c.id}
+      <div
+        role="group"
+        aria-label="Show cheques or promises"
+        className="grid gap-2 sm:grid-cols-3"
+      >
+        {KINDS.map((k) => (
+          <Button
+            key={k.id}
             type="button"
-            onClick={() => setTab(c.id)}
-            className={`rounded-xl border bg-card p-4 text-start transition-colors hover:bg-muted/50 ${
-              tab === c.id
-                ? "border-primary ring-2 ring-primary/30"
-                : "border-border"
-            }`}
+            size="lg"
+            className="h-12"
+            variant={kindFilter === k.id ? "default" : "outline"}
+            aria-pressed={kindFilter === k.id}
+            onClick={() => setKindFilter(k.id)}
           >
-            <p className="font-data text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
-              {c.label}
-            </p>
-            <p className={`font-data mt-1 text-xl font-semibold ${c.tone}`}>
-              {formatMoney(c.total)}
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {c.count} {c.count === 1 ? "item" : "items"}
-            </p>
-          </button>
+            {k.label}
+          </Button>
         ))}
+      </div>
+
+      <div className="grid gap-3">
+        <button
+          type="button"
+          aria-pressed={tab === "all"}
+          onClick={() => setTab("all")}
+          className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-xl border bg-card p-4 text-start transition-colors hover:bg-muted/50 ${
+            tab === "all"
+              ? "border-primary ring-2 ring-primary/30"
+              : "border-border"
+          }`}
+        >
+          <span>
+            <span className="block text-base font-semibold">
+              Total · {countLabel(summary.all.count)}
+            </span>
+            <span className="block text-sm text-muted-foreground">
+              {periodLabel}
+            </span>
+          </span>
+          <span className="font-data text-2xl font-semibold whitespace-nowrap text-primary">
+            {formatMoney(summary.all.total)}
+          </span>
+        </button>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {cards.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              aria-pressed={tab === c.id}
+              onClick={() => setTab(c.id)}
+              className={`flex flex-col items-start rounded-xl border bg-card p-4 text-start transition-colors hover:bg-muted/50 ${
+                tab === c.id
+                  ? "border-primary ring-2 ring-primary/30"
+                  : "border-border"
+              }`}
+            >
+              <span className="text-base font-semibold">{c.label}</span>
+              <span
+                className={`font-data mt-1 text-xl font-semibold whitespace-nowrap ${c.tone}`}
+              >
+                {formatMoney(c.total)}
+              </span>
+              <span className="text-sm font-medium">{countLabel(c.count)}</span>
+              <span className="mt-1 text-xs text-muted-foreground">
+                {c.hint}
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <Card>
@@ -664,11 +775,11 @@ export default function ChequesPage() {
                 variant={tab === t.id ? "default" : "outline"}
                 onClick={() => setTab(t.id)}
               >
-                {t.label}
+                {t.label} ({summary[t.id].count})
               </Button>
             ))}
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Search</Label>
               <div className="relative">
@@ -743,19 +854,67 @@ export default function ChequesPage() {
                 ) : null}
               </div>
             </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
             <div className="grid gap-1.5">
-              <Label>Type</Label>
+              <Label htmlFor="cheque-date-field">Filter by date</Label>
               <select
+                id="cheque-date-field"
                 className={SELECT_CLASS}
-                value={kindFilter}
-                onChange={(e) =>
-                  setKindFilter(e.target.value as typeof kindFilter)
-                }
+                value={dateField}
+                onChange={(e) => setDateField(e.target.value as DateField)}
               >
-                <option value="cheque">Cheques only</option>
-                <option value="promise">Promises only</option>
-                <option value="">Cheques and promises</option>
+                {DATE_FIELDS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
               </select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="cheque-date-from">From</Label>
+              <Input
+                id="cheque-date-from"
+                type="date"
+                className="h-10 w-auto"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={(e) => setDateFrom(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="cheque-date-to">To</Label>
+              <Input
+                id="cheque-date-to"
+                type="date"
+                className="h-10 w-auto"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={(e) => setDateTo(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant={isAllDates ? "default" : "outline"}
+                onClick={() => setRange("", "")}
+              >
+                All dates
+              </Button>
+              <Button
+                type="button"
+                variant={isToday ? "default" : "outline"}
+                onClick={() => setRange(today, today)}
+              >
+                Today
+              </Button>
+              <Button
+                type="button"
+                variant={isThisMonth ? "default" : "outline"}
+                onClick={() => setRange(month.from, month.to)}
+              >
+                This month
+              </Button>
             </div>
           </div>
         </CardContent>
@@ -783,10 +942,10 @@ export default function ChequesPage() {
           </CardContent>
         </Card>
       ) : (
-        <Card className="overflow-hidden py-0">
+        <Card className="min-w-0 overflow-clip py-0">
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
+            <HorizontalScroll>
+              <Table containerClassName="overflow-visible">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Cheque date</TableHead>
@@ -794,7 +953,7 @@ export default function ChequesPage() {
                     <TableHead>Cheque no / bank</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Where it went</TableHead>
+                    <TableHead className="min-w-[12rem]">Where it went</TableHead>
                     <TableHead className="text-end">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -849,7 +1008,8 @@ export default function ChequesPage() {
                           )}
                           {i.receivedAmount ? (
                             <span className="block text-[11px] font-normal text-muted-foreground">
-                              {formatMoney(receivedOf(i))} received /{" "}
+                              {formatMoney(receivedOf(i))} received
+                              <br />
                               {formatMoney(remainingOf(i))} left
                             </span>
                           ) : null}
@@ -857,7 +1017,7 @@ export default function ChequesPage() {
                         <TableCell>
                           <StatusBadge instrument={i} />
                         </TableCell>
-                        <TableCell className="text-sm">
+                        <TableCell className="text-sm whitespace-normal">
                           {i.status === "transferred" && supplier ? (
                             <>
                               <Link
@@ -887,7 +1047,7 @@ export default function ChequesPage() {
                         </TableCell>
                         <TableCell className="text-end">
                           {pending ? (
-                            <div className="inline-flex flex-wrap justify-end gap-1">
+                            <div className="inline-flex justify-end gap-1">
                               <Button
                                 type="button"
                                 size="sm"
@@ -943,9 +1103,12 @@ export default function ChequesPage() {
                 </TableBody>
                 <TableFooter>
                   <TableRow>
-                    <TableCell colSpan={3} className="font-medium">
+                    {/* The first cell is pinned while scrolling sideways, so it
+                        must not span columns or it covers the total. */}
+                    <TableCell className="font-medium">
                       Total ({rows.length})
                     </TableCell>
+                    <TableCell colSpan={2} />
                     <TableCell className="font-data text-right font-semibold">
                       {formatMoney(rowsTotal)}
                     </TableCell>
@@ -953,7 +1116,7 @@ export default function ChequesPage() {
                   </TableRow>
                 </TableFooter>
               </Table>
-            </div>
+            </HorizontalScroll>
           </CardContent>
         </Card>
       )}

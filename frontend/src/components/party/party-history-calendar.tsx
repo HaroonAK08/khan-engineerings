@@ -41,6 +41,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HorizontalScroll } from "@/components/ui/horizontal-scroll";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -817,294 +818,299 @@ export function PartyHistoryCalendar({
           </CardContent>
         </Card>
       ) : (
-        <Card className="overflow-hidden py-0">
+        <Card className="min-w-0 overflow-clip py-0">
           <CardContent className="p-0">
-            <Table className="table-fixed" containerClassName="overflow-x-auto">
-              <TableHeader>
-                <TableRow>
-                  {/* Slightly wider than the other compact columns: the
-                      low-vision font floor in globals.css makes the monospace
-                      date wider than Tailwind's defaults assume, and at 7.5rem
-                      it overflowed into the next column. */}
-                  <TableHead className="w-[10.5rem]">
-                    {t("common.date")}
-                  </TableHead>
-                  <TableHead className="w-[9.5rem]">
-                    {t("customerDetail.chequePromiseCol")}
-                  </TableHead>
-                  <TableHead>{t("exp.colDetail")}</TableHead>
-                  <TableHead className="w-[10rem] text-end">
-                    {t("customerDetail.khataDebit")}
-                  </TableHead>
-                  <TableHead className="w-[10rem] text-end">
-                    {t("customerDetail.khataCredit")}
-                  </TableHead>
-                  <TableHead className="w-[10rem] text-end">
-                    {t("customerDetail.khataBaqaya")}
-                  </TableHead>
-                  <TableHead className="w-[9rem] text-end">
-                    {t("exp.actions")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {showOpeningRow ? (
-                  <TableRow className="bg-muted/40 hover:bg-muted/50">
-                    <TableCell className="font-data whitespace-nowrap text-muted-foreground">
-                      —
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">—</TableCell>
-                    <TableCell className="whitespace-normal">
-                      <span className="text-sm text-muted-foreground">
-                        {t("statements.opening")}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-end text-muted-foreground">
-                      —
-                    </TableCell>
-                    <TableCell className="text-end text-muted-foreground">
-                      —
-                    </TableCell>
-                    <TableCell
-                      className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(openingBalance) || ""}`}
-                    >
-                      {formatBaqaya(openingBalance)}
-                    </TableCell>
-                    <TableCell />
+            {/* Auto layout on purpose: columns grow to fit their values, so
+                figures never overlap at high browser zoom. */}
+            <HorizontalScroll>
+              <Table containerClassName="overflow-visible">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[10.5rem]">
+                      {t("common.date")}
+                    </TableHead>
+                    <TableHead className="w-[9.5rem]">
+                      {t("customerDetail.chequePromiseCol")}
+                    </TableHead>
+                    <TableHead className="min-w-[14rem]">
+                      {t("exp.colDetail")}
+                    </TableHead>
+                    <TableHead className="w-[10rem] text-end">
+                      {t("customerDetail.khataDebit")}
+                    </TableHead>
+                    <TableHead className="w-[10rem] text-end">
+                      {t("customerDetail.khataCredit")}
+                    </TableHead>
+                    <TableHead className="w-[10rem] text-end">
+                      {t("customerDetail.khataBaqaya")}
+                    </TableHead>
+                    <TableHead className="w-[9rem] text-end">
+                      {t("exp.actions")}
+                    </TableHead>
                   </TableRow>
-                ) : null}
-                {mixedRows.map((item) => {
-                  if (item.kind === "instrument") {
-                    const instrument = item.instrument;
-                    const due = instrumentIsDue(instrument.dueDate);
+                </TableHeader>
+                <TableBody>
+                  {showOpeningRow ? (
+                    <TableRow className="bg-muted/40 hover:bg-muted/50">
+                      <TableCell className="font-data whitespace-nowrap text-muted-foreground">
+                        —
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">—</TableCell>
+                      <TableCell className="whitespace-normal">
+                        <span className="text-sm text-muted-foreground">
+                          {t("statements.opening")}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-end text-muted-foreground">
+                        —
+                      </TableCell>
+                      <TableCell className="text-end text-muted-foreground">
+                        —
+                      </TableCell>
+                      <TableCell
+                        className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(openingBalance) || ""}`}
+                      >
+                        {formatBaqaya(openingBalance)}
+                      </TableCell>
+                      <TableCell />
+                    </TableRow>
+                  ) : null}
+                  {mixedRows.map((item) => {
+                    if (item.kind === "instrument") {
+                      const instrument = item.instrument;
+                      const due = instrumentIsDue(instrument.dueDate);
+                      return (
+                        <TableRow
+                          key={instrument._id}
+                          className={
+                            due
+                              ? "animate-cheque-due"
+                              : "bg-sky-50 dark:bg-sky-950/30"
+                          }
+                        >
+                          <TableCell className="font-data whitespace-nowrap">
+                            {formatDate(instrument.recordedDate)}
+                          </TableCell>
+                          <TableCell className="whitespace-normal">
+                            {chequeCell(instrument)}
+                          </TableCell>
+                          <TableCell className="whitespace-normal">
+                            <span className="text-sm font-medium text-amber-800 dark:text-amber-300">
+                              {instrument.kind === "cheque"
+                                ? t("customerDetail.kindCheque")
+                                : t("customerDetail.kindPromise")}
+                              {" · "}
+                              {formatMoney(instrument.amount)}
+                            </span>
+                            {instrument.notes ? (
+                              <span className="mt-0.5 block text-xs text-muted-foreground">
+                                {instrument.notes}
+                              </span>
+                            ) : (
+                              <span className="mt-0.5 block text-xs text-muted-foreground">
+                                {t("customerDetail.chequePromisePendingHint")}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-end text-muted-foreground">
+                            —
+                          </TableCell>
+                          <TableCell className="text-end text-muted-foreground">
+                            —
+                          </TableCell>
+                          <TableCell className="text-end text-muted-foreground">
+                            —
+                          </TableCell>
+                          <TableCell className="text-end">
+                            <div className="inline-flex justify-end gap-1">
+                              {instrument.status === "pending" &&
+                              instrument.kind === "cheque" ? (
+                                <Button
+                                  type="button"
+                                  size="icon-sm"
+                                  variant="outline"
+                                  title="Transfer to supplier"
+                                  aria-label="Transfer to supplier"
+                                  onClick={() => void openTransfer(instrument)}
+                                >
+                                  →
+                                </Button>
+                              ) : null}
+                              {instrument.status === "pending" ? (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="outline"
+                                    title={t("customerDetail.receiveNow")}
+                                    aria-label={t("customerDetail.receiveNow")}
+                                    onClick={() => openReceive(instrument)}
+                                  >
+                                    <Check className="size-3.5" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="outline"
+                                    title={t("common.edit")}
+                                    aria-label={t("common.edit")}
+                                    onClick={() => openEditInstrument(instrument)}
+                                  >
+                                    <Pencil className="size-3.5" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="destructive"
+                                    title={t("common.delete")}
+                                    aria-label={t("common.delete")}
+                                    onClick={() =>
+                                      void deleteInstrument(instrument)
+                                    }
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </Button>
+                                </>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    }
+
+                    const row = item.row;
+                    const e = row.entry;
+                    const isPayment = e.type === "payment";
+                    const isClaimCredit = isCreditAdjustment(e);
+                    const isInvoice = e.type === "invoice";
+                    const isCleared = Math.abs(row.baqaya) <= 0.001;
+                    const invoiceBuiltyId = isInvoice ? builtyIdOf(e) : "";
+                    const linkedInstrument = receivedByPayment.get(
+                      ledgerPaymentId(e),
+                    );
+                    const openBuilty = () => {
+                      if (!invoiceBuiltyId) {
+                        toast.error(t("customerDetail.builtyMissing"));
+                        return;
+                      }
+                      router.push(`/dashboard/builty/${invoiceBuiltyId}`);
+                    };
                     return (
                       <TableRow
-                        key={instrument._id}
-                        className={
-                          due
-                            ? "animate-cheque-due"
-                            : "bg-sky-50 dark:bg-sky-950/30"
+                        key={e._id}
+                        tabIndex={isInvoice ? 0 : undefined}
+                        className={[
+                          isInvoice ? "cursor-pointer" : "",
+                          isPayment || isClaimCredit
+                            ? "bg-emerald-100 hover:bg-emerald-100/90 dark:bg-emerald-900/50 dark:hover:bg-emerald-900/60"
+                            : isCleared
+                              ? "bg-muted/40 hover:bg-muted/50"
+                              : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        onClick={isInvoice ? openBuilty : undefined}
+                        onKeyDown={
+                          isInvoice
+                            ? (ev) => {
+                                if (ev.key === "Enter" || ev.key === " ") {
+                                  ev.preventDefault();
+                                  openBuilty();
+                                }
+                              }
+                            : undefined
                         }
                       >
                         <TableCell className="font-data whitespace-nowrap">
-                          {formatDate(instrument.recordedDate)}
+                          {formatDate(e.entryDate)}
                         </TableCell>
                         <TableCell className="whitespace-normal">
-                          {chequeCell(instrument)}
-                        </TableCell>
-                        <TableCell className="whitespace-normal">
-                          <span className="text-sm font-medium text-amber-800 dark:text-amber-300">
-                            {instrument.kind === "cheque"
-                              ? t("customerDetail.kindCheque")
-                              : t("customerDetail.kindPromise")}
-                            {" · "}
-                            {formatMoney(instrument.amount)}
-                          </span>
-                          {instrument.notes ? (
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
-                              {instrument.notes}
-                            </span>
-                          ) : (
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
-                              {t("customerDetail.chequePromisePendingHint")}
-                            </span>
+                          {chequeCell(
+                            linkedInstrument,
+                            isPayment ? paymentMethodOf(e) : "",
                           )}
                         </TableCell>
-                        <TableCell className="text-end text-muted-foreground">
-                          —
+                        <TableCell className="whitespace-normal">
+                          <span
+                            className={`text-sm ${isPayment || isClaimCredit ? "font-medium text-emerald-800 dark:text-emerald-300" : ""}`}
+                          >
+                            {rowDetail(e)}
+                          </span>
                         </TableCell>
-                        <TableCell className="text-end text-muted-foreground">
-                          —
+                        <TableCell className="font-data text-end whitespace-nowrap">
+                          {row.debit > 0 ? formatMoney(row.debit) : "—"}
                         </TableCell>
-                        <TableCell className="text-end text-muted-foreground">
-                          —
+                        <TableCell
+                          className={`font-data text-end whitespace-nowrap ${
+                            row.credit > 0
+                              ? "font-semibold text-emerald-700 dark:text-emerald-400"
+                              : ""
+                          }`}
+                        >
+                          {row.credit > 0 ? formatMoney(row.credit) : "—"}
                         </TableCell>
-                        <TableCell className="text-end">
-                          <div className="inline-flex flex-wrap justify-end gap-1">
-                            {instrument.status === "pending" &&
-                            instrument.kind === "cheque" ? (
+                        <TableCell
+                          className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(row.baqaya) || ""}`}
+                        >
+                          {formatBaqaya(row.baqaya)}
+                        </TableCell>
+                        <TableCell
+                          className="text-end"
+                          onClick={(ev) => ev.stopPropagation()}
+                        >
+                          {isClaimCredit ? null : (
+                            <div className="inline-flex justify-end gap-1">
                               <Button
                                 type="button"
                                 size="icon-sm"
                                 variant="outline"
-                                title="Transfer to supplier"
-                                aria-label="Transfer to supplier"
-                                onClick={() => void openTransfer(instrument)}
+                                title={t("common.edit")}
+                                aria-label={t("common.edit")}
+                                onClick={() => openEdit(e)}
                               >
-                                →
+                                <Pencil className="size-3.5" />
                               </Button>
-                            ) : null}
-                            {instrument.status === "pending" ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  size="icon-sm"
-                                  variant="outline"
-                                  title={t("customerDetail.receiveNow")}
-                                  aria-label={t("customerDetail.receiveNow")}
-                                  onClick={() => openReceive(instrument)}
-                                >
-                                  <Check className="size-3.5" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="icon-sm"
-                                  variant="outline"
-                                  title={t("common.edit")}
-                                  aria-label={t("common.edit")}
-                                  onClick={() => openEditInstrument(instrument)}
-                                >
-                                  <Pencil className="size-3.5" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="icon-sm"
-                                  variant="destructive"
-                                  title={t("common.delete")}
-                                  aria-label={t("common.delete")}
-                                  onClick={() =>
-                                    void deleteInstrument(instrument)
-                                  }
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </Button>
-                              </>
-                            ) : null}
-                          </div>
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="destructive"
+                                title={t("common.delete")}
+                                aria-label={t("common.delete")}
+                                onClick={() => void deleteDirect(e)}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
-                  }
-
-                  const row = item.row;
-                  const e = row.entry;
-                  const isPayment = e.type === "payment";
-                  const isClaimCredit = isCreditAdjustment(e);
-                  const isInvoice = e.type === "invoice";
-                  const isCleared = Math.abs(row.baqaya) <= 0.001;
-                  const invoiceBuiltyId = isInvoice ? builtyIdOf(e) : "";
-                  const linkedInstrument = receivedByPayment.get(
-                    ledgerPaymentId(e),
-                  );
-                  const openBuilty = () => {
-                    if (!invoiceBuiltyId) {
-                      toast.error(t("customerDetail.builtyMissing"));
-                      return;
-                    }
-                    router.push(`/dashboard/builty/${invoiceBuiltyId}`);
-                  };
-                  return (
-                    <TableRow
-                      key={e._id}
-                      tabIndex={isInvoice ? 0 : undefined}
-                      className={[
-                        isInvoice ? "cursor-pointer" : "",
-                        isPayment || isClaimCredit
-                          ? "bg-emerald-100 hover:bg-emerald-100/90 dark:bg-emerald-900/50 dark:hover:bg-emerald-900/60"
-                          : isCleared
-                            ? "bg-muted/40 hover:bg-muted/50"
-                            : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      onClick={isInvoice ? openBuilty : undefined}
-                      onKeyDown={
-                        isInvoice
-                          ? (ev) => {
-                              if (ev.key === "Enter" || ev.key === " ") {
-                                ev.preventDefault();
-                                openBuilty();
-                              }
-                            }
-                          : undefined
-                      }
+                  })}
+                </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    {/* The first cell is pinned while scrolling sideways, so it must
+                        not span columns or it covers the totals. */}
+                    <TableCell className="font-semibold">
+                      {t("customerDetail.totals")}
+                    </TableCell>
+                    <TableCell colSpan={2} />
+                    <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
+                      {formatMoney(totals.totalDebit)}
+                    </TableCell>
+                    <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
+                      {formatMoney(totals.totalCredit)}
+                    </TableCell>
+                    <TableCell
+                      className={`font-data text-end text-base font-semibold whitespace-nowrap ${baqayaClass(totals.closing) || ""}`}
                     >
-                      <TableCell className="font-data whitespace-nowrap">
-                        {formatDate(e.entryDate)}
-                      </TableCell>
-                      <TableCell className="whitespace-normal">
-                        {chequeCell(
-                          linkedInstrument,
-                          isPayment ? paymentMethodOf(e) : "",
-                        )}
-                      </TableCell>
-                      <TableCell className="whitespace-normal">
-                        <span
-                          className={`text-sm ${isPayment || isClaimCredit ? "font-medium text-emerald-800 dark:text-emerald-300" : ""}`}
-                        >
-                          {rowDetail(e)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="font-data text-end whitespace-nowrap">
-                        {row.debit > 0 ? formatMoney(row.debit) : "—"}
-                      </TableCell>
-                      <TableCell
-                        className={`font-data text-end whitespace-nowrap ${
-                          row.credit > 0
-                            ? "font-semibold text-emerald-700 dark:text-emerald-400"
-                            : ""
-                        }`}
-                      >
-                        {row.credit > 0 ? formatMoney(row.credit) : "—"}
-                      </TableCell>
-                      <TableCell
-                        className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(row.baqaya) || ""}`}
-                      >
-                        {formatBaqaya(row.baqaya)}
-                      </TableCell>
-                      <TableCell
-                        className="text-end"
-                        onClick={(ev) => ev.stopPropagation()}
-                      >
-                        {isClaimCredit ? null : (
-                          <div className="inline-flex flex-wrap justify-end gap-1">
-                            <Button
-                              type="button"
-                              size="icon-sm"
-                              variant="outline"
-                              title={t("common.edit")}
-                              aria-label={t("common.edit")}
-                              onClick={() => openEdit(e)}
-                            >
-                              <Pencil className="size-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              size="icon-sm"
-                              variant="destructive"
-                              title={t("common.delete")}
-                              aria-label={t("common.delete")}
-                              onClick={() => void deleteDirect(e)}
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell colSpan={3} className="font-semibold">
-                    {t("customerDetail.totals")}
-                  </TableCell>
-                  <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
-                    {formatMoney(totals.totalDebit)}
-                  </TableCell>
-                  <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
-                    {formatMoney(totals.totalCredit)}
-                  </TableCell>
-                  <TableCell
-                    className={`font-data text-end text-base font-semibold whitespace-nowrap ${baqayaClass(totals.closing) || ""}`}
-                  >
-                    {formatBaqaya(totals.closing)}
-                  </TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableFooter>
-            </Table>
+                      {formatBaqaya(totals.closing)}
+                    </TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </HorizontalScroll>
           </CardContent>
         </Card>
       )}

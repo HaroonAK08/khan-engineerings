@@ -154,6 +154,9 @@ export type PayablesReport = {
   period: { from: string | null; to: string | null };
   totals: {
     totalPayable: number;
+    /** Sum of every supplier payment in the period. Absent on older backends. */
+    totalPaid?: number;
+    paymentCount?: number;
     supplierCount: number;
     recordCount: number;
   };

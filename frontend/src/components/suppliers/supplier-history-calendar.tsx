@@ -26,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HorizontalScroll } from "@/components/ui/horizontal-scroll";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -587,168 +588,176 @@ export function SupplierHistoryCalendar({
           </CardContent>
         </Card>
       ) : (
-        <Card className="overflow-hidden py-0">
+        <Card className="min-w-0 overflow-clip py-0">
           <CardContent className="p-0">
-            <Table className="table-fixed" containerClassName="overflow-x-auto">
-              <TableHeader>
-                <TableRow>
-                  <TallyHead label={t("common.tally")} />
-                  {/* See the note in party-history-calendar.tsx. */}
-                  <TableHead className="w-[10.5rem]">
-                    {t("common.date")}
-                  </TableHead>
-                  {showSupplierNames ? (
-                    <TableHead className="w-[8rem]">
-                      {t("purchases.col.supplier")}
+            {/* Auto layout on purpose: columns grow to fit their values, so
+                figures never overlap at high browser zoom. */}
+            <HorizontalScroll>
+              <Table containerClassName="overflow-visible">
+                <TableHeader>
+                  <TableRow>
+                    <TallyHead label={t("common.tally")} />
+                    <TableHead className="w-[10.5rem]">
+                      {t("common.date")}
                     </TableHead>
-                  ) : null}
-                  <TableHead>{t("exp.colDetail")}</TableHead>
-                  <TableHead className="w-[10rem] text-end">
-                    {t("supplierDetail.khataDebit")}
-                  </TableHead>
-                  <TableHead className="w-[10rem] text-end">
-                    {t("supplierDetail.khataCredit")}
-                  </TableHead>
-                  <TableHead className="w-[10rem] text-end">
-                    {t("supplierDetail.khataBaqaya")}
-                  </TableHead>
-                  <TableHead className="w-[9rem] text-end">
-                    {t("exp.actions")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {showOpeningRow ? (
-                  <TableRow className="bg-muted/40 hover:bg-muted/50">
-                    <TableCell />
-                    <TableCell className="font-data whitespace-nowrap text-muted-foreground">
-                      —
-                    </TableCell>
                     {showSupplierNames ? (
-                      <TableCell className="text-muted-foreground">—</TableCell>
+                      <TableHead className="w-[8rem]">
+                        {t("purchases.col.supplier")}
+                      </TableHead>
                     ) : null}
-                    <TableCell className="whitespace-normal">
-                      <span className="text-sm text-muted-foreground">
-                        {t("statements.opening")}
-                      </span>
+                    <TableHead className="min-w-[14rem]">
+                      {t("exp.colDetail")}
+                    </TableHead>
+                    <TableHead className="w-[10rem] text-end">
+                      {t("supplierDetail.khataDebit")}
+                    </TableHead>
+                    <TableHead className="w-[10rem] text-end">
+                      {t("supplierDetail.khataCredit")}
+                    </TableHead>
+                    <TableHead className="w-[10rem] text-end">
+                      {t("supplierDetail.khataBaqaya")}
+                    </TableHead>
+                    <TableHead className="w-[9rem] text-end">
+                      {t("exp.actions")}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {showOpeningRow ? (
+                    <TableRow className="bg-muted/40 hover:bg-muted/50">
+                      <TableCell />
+                      <TableCell className="font-data whitespace-nowrap text-muted-foreground">
+                        —
+                      </TableCell>
+                      {showSupplierNames ? (
+                        <TableCell className="text-muted-foreground">—</TableCell>
+                      ) : null}
+                      <TableCell className="whitespace-normal">
+                        <span className="text-sm text-muted-foreground">
+                          {t("statements.opening")}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-end text-muted-foreground">
+                        —
+                      </TableCell>
+                      <TableCell className="text-end text-muted-foreground">
+                        —
+                      </TableCell>
+                      <TableCell
+                        className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(openingBalance) || ""}`}
+                      >
+                        {formatBaqaya(openingBalance)}
+                      </TableCell>
+                      <TableCell />
+                    </TableRow>
+                  ) : null}
+                  {displayRows.map((row) => {
+                    const e = row.entry;
+                    const isPayment = e.type === "payment";
+                    const isCleared = Math.abs(row.baqaya) <= 0.001;
+                    return (
+                      <TableRow
+                        key={e._id}
+                        className={
+                          isPayment
+                            ? "bg-emerald-100 hover:bg-emerald-100/90 dark:bg-emerald-900/50 dark:hover:bg-emerald-900/60"
+                            : isCleared
+                              ? "bg-muted/40 hover:bg-muted/50"
+                              : undefined
+                        }
+                      >
+                        <TallyCell
+                          checked={isChecked(e._id)}
+                          onChange={(next) => setCheckedState(e._id, next)}
+                          label={t("common.tally")}
+                        />
+                        <TableCell className="font-data whitespace-nowrap">
+                          {formatDate(e.entryDate)}
+                        </TableCell>
+                        {showSupplierNames ? (
+                          <TableCell className="font-medium whitespace-normal">
+                            {supplierNameOf(e, isUrdu) || "—"}
+                          </TableCell>
+                        ) : null}
+                        <TableCell className="whitespace-normal">
+                          <span
+                            className={`text-sm ${isPayment ? "font-medium text-emerald-800 dark:text-emerald-300" : ""}`}
+                          >
+                            {rowDetail(e)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="font-data text-end whitespace-nowrap">
+                          {row.debit > 0 ? formatMoney(row.debit) : "—"}
+                        </TableCell>
+                        <TableCell
+                          className={`font-data text-end whitespace-nowrap ${
+                            row.credit > 0
+                              ? "font-semibold text-emerald-700 dark:text-emerald-400"
+                              : ""
+                          }`}
+                        >
+                          {row.credit > 0 ? formatMoney(row.credit) : "—"}
+                        </TableCell>
+                        <TableCell
+                          className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(row.baqaya) || ""}`}
+                        >
+                          {formatBaqaya(row.baqaya)}
+                        </TableCell>
+                        <TableCell className="text-end">
+                          <div className="inline-flex justify-end gap-1">
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="outline"
+                              title={t("common.edit")}
+                              aria-label={t("common.edit")}
+                              onClick={() => openEdit(e)}
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="destructive"
+                              title={t("common.delete")}
+                              aria-label={t("common.delete")}
+                              onClick={() => void deleteDirect(e)}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    {/* The first cell is pinned while scrolling sideways, so it must
+                        not span columns or it covers the totals. */}
+                    <TableCell />
+                    <TableCell
+                      colSpan={showSupplierNames ? 3 : 2}
+                      className="font-semibold"
+                    >
+                      {t("supplierDetail.totals")}
                     </TableCell>
-                    <TableCell className="text-end text-muted-foreground">
-                      —
+                    <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
+                      {formatMoney(totals.totalDebit)}
                     </TableCell>
-                    <TableCell className="text-end text-muted-foreground">
-                      —
+                    <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
+                      {formatMoney(totals.totalCredit)}
                     </TableCell>
                     <TableCell
-                      className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(openingBalance) || ""}`}
+                      className={`font-data text-end text-base font-semibold whitespace-nowrap ${baqayaClass(totals.closing) || ""}`}
                     >
-                      {formatBaqaya(openingBalance)}
+                      {formatBaqaya(totals.closing)}
                     </TableCell>
                     <TableCell />
                   </TableRow>
-                ) : null}
-                {displayRows.map((row) => {
-                  const e = row.entry;
-                  const isPayment = e.type === "payment";
-                  const isCleared = Math.abs(row.baqaya) <= 0.001;
-                  return (
-                    <TableRow
-                      key={e._id}
-                      className={
-                        isPayment
-                          ? "bg-emerald-100 hover:bg-emerald-100/90 dark:bg-emerald-900/50 dark:hover:bg-emerald-900/60"
-                          : isCleared
-                            ? "bg-muted/40 hover:bg-muted/50"
-                            : undefined
-                      }
-                    >
-                      <TallyCell
-                        checked={isChecked(e._id)}
-                        onChange={(next) => setCheckedState(e._id, next)}
-                        label={t("common.tally")}
-                      />
-                      <TableCell className="font-data whitespace-nowrap">
-                        {formatDate(e.entryDate)}
-                      </TableCell>
-                      {showSupplierNames ? (
-                        <TableCell className="truncate font-medium">
-                          {supplierNameOf(e, isUrdu) || "—"}
-                        </TableCell>
-                      ) : null}
-                      <TableCell className="whitespace-normal">
-                        <span
-                          className={`text-sm ${isPayment ? "font-medium text-emerald-800 dark:text-emerald-300" : ""}`}
-                        >
-                          {rowDetail(e)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="font-data text-end whitespace-nowrap">
-                        {row.debit > 0 ? formatMoney(row.debit) : "—"}
-                      </TableCell>
-                      <TableCell
-                        className={`font-data text-end whitespace-nowrap ${
-                          row.credit > 0
-                            ? "font-semibold text-emerald-700 dark:text-emerald-400"
-                            : ""
-                        }`}
-                      >
-                        {row.credit > 0 ? formatMoney(row.credit) : "—"}
-                      </TableCell>
-                      <TableCell
-                        className={`font-data text-end whitespace-nowrap font-medium ${baqayaClass(row.baqaya) || ""}`}
-                      >
-                        {formatBaqaya(row.baqaya)}
-                      </TableCell>
-                      <TableCell className="text-end">
-                        <div className="inline-flex flex-wrap justify-end gap-1">
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="outline"
-                            title={t("common.edit")}
-                            aria-label={t("common.edit")}
-                            onClick={() => openEdit(e)}
-                          >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="destructive"
-                            title={t("common.delete")}
-                            aria-label={t("common.delete")}
-                            onClick={() => void deleteDirect(e)}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell
-                    colSpan={showSupplierNames ? 4 : 3}
-                    className="font-semibold"
-                  >
-                    {t("supplierDetail.totals")}
-                  </TableCell>
-                  <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
-                    {formatMoney(totals.totalDebit)}
-                  </TableCell>
-                  <TableCell className="font-data text-end text-base font-semibold whitespace-nowrap">
-                    {formatMoney(totals.totalCredit)}
-                  </TableCell>
-                  <TableCell
-                    className={`font-data text-end text-base font-semibold whitespace-nowrap ${baqayaClass(totals.closing) || ""}`}
-                  >
-                    {formatBaqaya(totals.closing)}
-                  </TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableFooter>
-            </Table>
+                </TableFooter>
+              </Table>
+            </HorizontalScroll>
           </CardContent>
         </Card>
       )}

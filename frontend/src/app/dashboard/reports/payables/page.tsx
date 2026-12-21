@@ -129,6 +129,12 @@ export default function PayablesReportPage() {
                     emphasize: true,
                   },
                   {
+                    label: t("payReports.paid"),
+                    value: formatMoney(report.totals.totalPaid || 0),
+                    paid: true,
+                    href: "/dashboard/reports/paid",
+                  },
+                  {
                     label: t("payReports.suppliers"),
                     value: String(report.totals.supplierCount),
                   },
@@ -136,10 +142,15 @@ export default function PayablesReportPage() {
                     label: t("payReports.records"),
                     value: String(report.totals.recordCount),
                   },
-                ].map((s) => (
+                ].map((s) => {
+                  const inner = (
                   <div
                     key={s.label}
-                    className="rounded-lg border border-border/70 px-4 py-3"
+                    className={`rounded-lg border border-border/70 px-4 py-3${
+                      "href" in s
+                        ? " h-full cursor-pointer transition-colors hover:border-primary hover:bg-muted/40"
+                        : ""
+                    }`}
                   >
                     <p className="font-data text-[10px] tracking-wider text-muted-foreground uppercase">
                       {s.label}
@@ -148,13 +159,28 @@ export default function PayablesReportPage() {
                       className={`font-data mt-1 text-xl ${
                         "emphasize" in s && s.emphasize
                           ? "text-destructive"
-                          : ""
+                          : "paid" in s && s.paid
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : ""
                       }`}
                     >
                       {s.value}
                     </p>
                   </div>
-                ))}
+                  );
+                  return "href" in s && s.href ? (
+                    <Link
+                      key={s.label}
+                      href={s.href}
+                      title={t("payReports.paidHint")}
+                      className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {inner}
+                    </Link>
+                  ) : (
+                    inner
+                  );
+                })}
               </div>
             </CardContent>
           </Card>

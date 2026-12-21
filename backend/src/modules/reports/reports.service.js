@@ -2697,10 +2697,20 @@ async function getPayablesReport({ dateFrom, dateTo } = {}) {
   );
   const totalPayable = roundMoney(records.reduce((s, r) => s + r.balance, 0));
 
+  // Every payment made to suppliers in the period, including ones that cleared
+  // a purchase completely — those purchases drop out of the payable list above.
+  const LedgerEntry = require("../ledger/ledger.model");
+  const [paidAgg] = await LedgerEntry.aggregate([
+    { $match: { type: "payment", ...dateRangeFilter("entryDate", dateFrom, dateTo) } },
+    { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
+  ]);
+
   return {
     period: { from: dateFrom || null, to: dateTo || null },
     totals: {
       totalPayable,
+      totalPaid: roundMoney(paidAgg?.total || 0),
+      paymentCount: paidAgg?.count || 0,
       supplierCount: bySupplier.length,
       recordCount: records.length,
     },
