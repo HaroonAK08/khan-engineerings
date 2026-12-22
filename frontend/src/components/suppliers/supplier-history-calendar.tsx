@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Pencil, Trash2 } from "lucide-react";
 import {
@@ -38,6 +38,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  listAllCustomerInstruments,
+  type CustomerInstrument,
+} from "@/lib/sales-api";
 import { useI18n } from "@/hooks/use-i18n";
 import { usePersistedDateRange } from "@/hooks/use-persisted-date-range";
 import { useTallyChecks } from "@/hooks/use-tally-checks";
@@ -176,6 +180,28 @@ export function SupplierHistoryCalendar({
   } = usePersistedDateRange();
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  // Cheques given to this supplier that the bank later refused. Their payment
+  // was reversed, so the ledger shows a row saying so instead of the payment.
+  const [bounced, setBounced] = useState<CustomerInstrument[]>([]);
+  useEffect(() => {
+    if (!supplierId) return;
+    let active = true;
+    listAllCustomerInstruments({ status: "bounced" })
+      .then((rows) => {
+        if (!active) return;
+        setBounced(
+          rows.filter((i) => {
+            const s = i.transfer?.supplier;
+            const id = typeof s === "string" ? s : s?._id;
+            return id === supplierId;
+          }),
+        );
+      })
+      .catch(() => setBounced([]));
+    return () => {
+      active = false;
+    };
+  }, [supplierId, entries]);
   const [editing, setEditing] = useState<LedgerEntry | null>(null);
   const [formAmount, setFormAmount] = useState("");
   const [formDate, setFormDate] = useState("");
@@ -651,7 +677,58 @@ export function SupplierHistoryCalendar({
                       <TableCell />
                     </TableRow>
                   ) : null}
-                  {displayRows.map((row) => {
+                  {[
+                    ...displayRows.map((row) => ({
+                      key: row.entry._id,
+                      sort: entryTime(row.entry),
+                      row,
+                      instrument: null as CustomerInstrument | null,
+                    })),
+                    ...bounced.map((instrument) => ({
+                      key: `bounced-${instrument._id}`,
+                      sort:
+                        new Date(
+                          instrument.transfer?.bouncedDate || instrument.dueDate,
+                        ).getTime() || 0,
+                      row: null,
+                      instrument,
+                    })),
+                  ]
+                    .sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key))
+                    .map((item) => {
+                    if (item.instrument) {
+                      const instrument = item.instrument;
+                      const party =
+                        typeof instrument.customer === "object"
+                          ? instrument.customer.name
+                          : "";
+                      return (
+                        <TableRow key={item.key} className="bg-rose-50 dark:bg-rose-950/30">
+                          <TableCell />
+                          <TableCell className="font-data whitespace-nowrap">
+                            {formatDate(instrument.transfer?.bouncedDate || instrument.dueDate)}
+                          </TableCell>
+                          {showSupplierNames ? <TableCell /> : null}
+                          <TableCell className="whitespace-normal">
+                            <span className="text-sm font-medium text-destructive">
+                              {t("customerDetail.chequeBounced")}
+                              {" · "}
+                              {formatMoney(instrument.amount)}
+                            </span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              {party
+                                ? t("supplierDetail.bouncedChequeFrom", { name: party })
+                                : t("customerDetail.chequeBouncedHint")}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-end text-muted-foreground">—</TableCell>
+                          <TableCell className="text-end text-muted-foreground">—</TableCell>
+                          <TableCell className="text-end text-muted-foreground">—</TableCell>
+                          <TableCell />
+                        </TableRow>
+                      );
+                    }
+                    const row = item.row!;
                     const e = row.entry;
                     const isPayment = e.type === "payment";
                     const isCleared = Math.abs(row.baqaya) <= 0.001;

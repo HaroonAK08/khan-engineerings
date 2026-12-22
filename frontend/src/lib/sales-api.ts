@@ -161,6 +161,7 @@ export type CustomerInstrument = {
     supplier?: string | { _id: string; name: string } | null;
     ledgerEntry?: string | null;
     transferDate?: string | null;
+    bouncedDate?: string | null;
     notes?: string;
   } | null;
 };
@@ -578,6 +579,19 @@ export async function receiveCustomerInstrument(
     balance: number;
   }>(`/customers/${customerId}/instruments/${instrumentId}/receive`, body);
   return data;
+}
+
+export async function bounceCustomerInstrument(
+  customerId: string,
+  instrumentId: string,
+  body: { bouncedDate?: string; notes?: string } = {},
+) {
+  invalidateReference("instruments-due");
+  const { data } = await api.post<{ instrument: CustomerInstrument }>(
+    `/customers/${customerId}/instruments/${instrumentId}/bounce`,
+    body,
+  );
+  return data.instrument;
 }
 
 export async function transferCustomerInstrument(

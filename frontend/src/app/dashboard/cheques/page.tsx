@@ -25,6 +25,7 @@ import {
   listAllCustomerInstruments,
   listCustomers,
   receiveCustomerInstrument,
+  bounceCustomerInstrument,
   transferCustomerInstrument,
   updateCustomerInstrument,
   type Customer,
@@ -64,12 +65,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-type StatusTab = "pending" | "due" | "transferred" | "received" | "all";
+type StatusTab = "pending" | "due" | "transferred" | "received" | "bounced" | "all";
 
 const TABS: Array<{ id: StatusTab; label: string }> = [
   { id: "pending", label: "In hand" },
   { id: "due", label: "Due now" },
   { id: "transferred", label: "Given to suppliers" },
+  { id: "bounced", label: "Bounced" },
   { id: "received", label: "Received" },
   { id: "all", label: "All" },
 ];
@@ -175,6 +177,9 @@ function StatusBadge({ instrument }: { instrument: CustomerInstrument }) {
         Received
       </Badge>
     );
+  }
+  if (instrument.status === "bounced") {
+    return <Badge variant="destructive">Bounced</Badge>;
   }
   return (
     <Badge variant="secondary" className="capitalize">
@@ -297,6 +302,7 @@ export default function ChequesPage() {
     const pending = scoped.filter((i) => i.status === "pending");
     const due = pending.filter((i) => instrumentIsDue(i.dueDate));
     const transferred = scoped.filter((i) => i.status === "transferred");
+    const bounced = scoped.filter((i) => i.status === "bounced");
     const received = scoped.filter((i) => i.status === "received");
     return {
       all: { count: scoped.length, total: sumOriginal(scoped) },
@@ -307,6 +313,7 @@ export default function ChequesPage() {
         count: transferred.length,
         total: sumOriginal(transferred),
       },
+      bounced: { count: bounced.length, total: sumOriginal(bounced) },
       received: { count: received.length, total: sumReceived(received) },
     };
   }, [scoped]);
@@ -619,6 +626,27 @@ export default function ChequesPage() {
     }
   }
 
+  async function bounceNow(i: CustomerInstrument) {
+    const supplier = supplierOf(i);
+    const ok = window.confirm(
+      `Mark this cheque bounced? ${formatMoney(i.amount)} will be taken back off ` +
+        `${supplier ? supplier.name : "the supplier"}'s account, because the bank ` +
+        "refused it. The cheque moves to Bounced.",
+    );
+    if (!ok) return;
+    try {
+      await bounceCustomerInstrument(customerOf(i).id, i._id, {
+        bouncedDate: todayInput(),
+      });
+      toast.success("Cheque bounced — supplier payment reversed.");
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(apiError(err, "Could not transfer cheque."));
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
   const itemWord =
     kindFilter === "cheque"
       ? "cheque"
@@ -674,6 +702,13 @@ export default function ChequesPage() {
       hint: "Cheques passed on to pay a supplier",
       ...summary.transferred,
       tone: "text-sky-700 dark:text-sky-400",
+    },
+    {
+      id: "bounced" as const,
+      label: "Bounced",
+      hint: "Bank refused them. Not counted as paid to the supplier",
+      ...summary.bounced,
+      tone: "text-destructive",
     },
   ];
 
@@ -1032,6 +1067,14 @@ export default function ChequesPage() {
                                 </span>
                               ) : null}
                             </>
+                          ) : i.status === "bounced" ? (
+                            <span className="text-destructive">
+                              Bounced
+                              {i.transfer?.bouncedDate
+                                ? ` · ${formatDate(i.transfer.bouncedDate)}`
+                                : ""}
+                              {supplier ? ` · was for ${supplier.name}` : ""}
+                            </span>
                           ) : i.status === "received" ? (
                             <span className="text-muted-foreground">
                               Party account
@@ -1046,7 +1089,18 @@ export default function ChequesPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-end">
-                          {pending ? (
+                          {i.status === "transferred" && i.kind === "cheque" ? (
+                            <div className="inline-flex justify-end gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => void bounceNow(i)}
+                              >
+                                Bounced
+                              </Button>
+                            </div>
+                          ) : pending ? (
                             <div className="inline-flex justify-end gap-1">
                               <Button
                                 type="button"

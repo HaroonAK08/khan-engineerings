@@ -617,6 +617,39 @@ async function transferInstrument(customerId, instrumentId, data = {}) {
   return { instrument: row, entry: result.entry, balance: result.balance };
 }
 
+/**
+ * The bank refused a cheque already passed to a supplier. Removes the supplier
+ * payment it created and marks the cheque bounced, so it no longer counts as
+ * money paid to that supplier. The cheque stays bounced — it is not back in hand.
+ */
+async function bounceInstrument(customerId, instrumentId, data = {}) {
+  const row = await CustomerInstrument.findOne({ _id: instrumentId, customer: customerId });
+  if (!row) throw httpError("Cheque/promise not found", 404);
+  if (row.kind !== "cheque") throw httpError("Only a cheque can bounce", 400);
+  if (row.status !== "transferred") {
+    throw httpError("Only a cheque given to a supplier can be marked bounced", 400);
+  }
+
+  const supplierId = row.transfer?.supplier;
+  const ledgerEntryId = row.transfer?.ledgerEntry;
+  if (!supplierId || !ledgerEntryId) {
+    throw httpError("This cheque has no supplier payment to reverse", 400);
+  }
+
+  const ledgerService = require("../ledger/ledger.service");
+  const entry = await LedgerEntry.findOne({ _id: ledgerEntryId, supplier: supplierId });
+  if (entry) await entry.deleteOne();
+  await ledgerService.syncSupplierPurchaseBalances(supplierId);
+
+  row.status = "bounced";
+  row.transfer.bouncedDate = parseDate(data.bouncedDate || new Date(), "Bounced date");
+  if (data.notes?.trim()) row.transfer.notes = data.notes.trim();
+  await row.save();
+
+  const balance = await ledgerService.getBalance(supplierId);
+  return { instrument: row, balance };
+}
+
 async function removeInstrument(customerId, instrumentId) {
   await getById(customerId);
   const row = await CustomerInstrument.findOne({ _id: instrumentId, customer: customerId });
@@ -646,6 +679,7 @@ module.exports = {
   updateInstrument,
   receiveInstrument,
   transferInstrument,
+  bounceInstrument,
   removeInstrument,
   update,
   remove,

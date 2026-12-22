@@ -296,7 +296,16 @@ export function PartyHistoryCalendar({
   }, [filteredRows, dateFrom, openingBalance]);
 
   const pendingInstruments = useMemo(
-    () => instruments.filter((i) => i.status !== "received"),
+    () =>
+      instruments.filter(
+        (i) => i.status !== "received" && i.status !== "bounced",
+      ),
+    [instruments],
+  );
+  // Bounced cheques are no longer pending, but the ledger should still say the
+  // bank refused them and on which day.
+  const bouncedInstruments = useMemo(
+    () => instruments.filter((i) => i.status === "bounced"),
     [instruments],
   );
   const instrumentSummary = useMemo(
@@ -327,10 +336,19 @@ export function PartyHistoryCalendar({
       kind: "instrument" as const,
       instrument,
     }));
-    return [...ledgerItems, ...instItems].sort(
+    const bouncedItems = bouncedInstruments.map((instrument) => ({
+      key: `bounced-${instrument._id}`,
+      sort:
+        new Date(
+          instrument.transfer?.bouncedDate || instrument.dueDate,
+        ).getTime() || 0,
+      kind: "bounced" as const,
+      instrument,
+    }));
+    return [...ledgerItems, ...instItems, ...bouncedItems].sort(
       (a, b) => a.sort - b.sort || a.key.localeCompare(b.key),
     );
-  }, [displayRows, pendingInstruments]);
+  }, [displayRows, pendingInstruments, bouncedInstruments]);
 
   const hasDateFilter = Boolean(dateFrom || dateTo);
   const showOpeningRow =
@@ -876,7 +894,57 @@ export function PartyHistoryCalendar({
                     </TableRow>
                   ) : null}
                   {mixedRows.map((item) => {
-                    if (item.kind === "instrument") {
+                    if (item.kind === "bounced") {
+                    const instrument = item.instrument;
+                    const supplier = instrument.transfer?.supplier;
+                    const supplierName =
+                      supplier && typeof supplier === "object"
+                        ? supplier.name
+                        : "";
+                    return (
+                      <TableRow
+                        key={item.key}
+                        className="bg-rose-50 dark:bg-rose-950/30"
+                      >
+                        <TableCell className="font-data whitespace-nowrap">
+                          {formatDate(
+                            instrument.transfer?.bouncedDate ||
+                              instrument.dueDate,
+                          )}
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          <p className="text-xs font-medium text-destructive">
+                            {t("customerDetail.chequeBounced")}
+                          </p>
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          <span className="text-sm font-medium text-destructive">
+                            {t("customerDetail.kindCheque")}
+                            {" · "}
+                            {formatMoney(instrument.amount)}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                            {supplierName
+                              ? t("customerDetail.bouncedFromSupplier", {
+                                  name: supplierName,
+                                })
+                              : t("customerDetail.chequeBouncedHint")}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-end text-muted-foreground">
+                          —
+                        </TableCell>
+                        <TableCell className="text-end text-muted-foreground">
+                          —
+                        </TableCell>
+                        <TableCell className="text-end text-muted-foreground">
+                          —
+                        </TableCell>
+                        <TableCell />
+                      </TableRow>
+                    );
+                  }
+                                    if (item.kind === "instrument") {
                       const instrument = item.instrument;
                       const due = instrumentIsDue(instrument.dueDate);
                       return (

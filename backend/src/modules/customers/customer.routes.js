@@ -121,6 +121,19 @@ router.post("/:id/instruments/:instrumentId/receive", async (req, res, next) => 
   }
 });
 
+router.post("/:id/instruments/:instrumentId/bounce", async (req, res, next) => {
+  try {
+    const result = await customerService.bounceInstrument(
+      req.params.id,
+      req.params.instrumentId,
+      req.body
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/:id/instruments/:instrumentId/transfer", async (req, res, next) => {
   try {
     const result = await customerService.transferInstrument(

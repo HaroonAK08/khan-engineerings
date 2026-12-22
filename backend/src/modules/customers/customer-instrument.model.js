@@ -26,6 +26,8 @@ const instrumentSchema = new mongoose.Schema(
       supplier: { type: mongoose.Schema.Types.ObjectId, ref: "Supplier", default: null },
       ledgerEntry: { type: mongoose.Schema.Types.ObjectId, ref: "LedgerEntry", default: null },
       transferDate: { type: Date, default: null },
+      /** Set when the bank refused the cheque after it was given to a supplier. */
+      bouncedDate: { type: Date, default: null },
       notes: { type: String, trim: true, default: "" },
     },
   },
