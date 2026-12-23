@@ -7,6 +7,7 @@ import { Check, Loader2, Pencil, Printer, Trash2 } from "lucide-react";
 import {
   apiError,
   formatDate,
+  formatLedgerDate,
   formatMoney,
   listSuppliers,
   withSameDayConfirm,
@@ -694,7 +695,7 @@ export function PartyHistoryCalendar({
             ? t("customerDetail.kindCheque")
             : t("customerDetail.kindPromise")}
         </p>
-        <p className="font-data text-xs">{formatDate(instrument.dueDate)}</p>
+        <p className="font-data text-xs">{formatLedgerDate(instrument.dueDate)}</p>
         {(instrument.receivedAmount || 0) > 0 ? (
           <p className="font-data text-[11px] text-emerald-700 dark:text-emerald-400">
             {formatMoney(instrument.receivedAmount || 0)} received ·{" "}
@@ -907,7 +908,7 @@ export function PartyHistoryCalendar({
                         className="bg-rose-50 dark:bg-rose-950/30"
                       >
                         <TableCell className="font-data whitespace-nowrap">
-                          {formatDate(
+                          {formatLedgerDate(
                             instrument.transfer?.bouncedDate ||
                               instrument.dueDate,
                           )}
@@ -957,7 +958,7 @@ export function PartyHistoryCalendar({
                           }
                         >
                           <TableCell className="font-data whitespace-nowrap">
-                            {formatDate(instrument.recordedDate)}
+                            {formatLedgerDate(instrument.recordedDate)}
                           </TableCell>
                           <TableCell className="whitespace-normal">
                             {chequeCell(instrument)}
@@ -1090,7 +1091,7 @@ export function PartyHistoryCalendar({
                         }
                       >
                         <TableCell className="font-data whitespace-nowrap">
-                          {formatDate(e.entryDate)}
+                          {formatLedgerDate(e.entryDate)}
                         </TableCell>
                         <TableCell className="whitespace-normal">
                           {chequeCell(

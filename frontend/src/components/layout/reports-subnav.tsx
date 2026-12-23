@@ -14,6 +14,7 @@ const LINKS: Array<{ href: string; labelKey: MessageKey; exact?: boolean }> = [
   { href: "/dashboard/reports/monthly-receivables", labelKey: "rep.nav.monthlyRecv" },
   { href: "/dashboard/reports/payables", labelKey: "rep.nav.payables" },
   { href: "/dashboard/reports/position", labelKey: "rep.nav.position" },
+  { href: "/dashboard/reports/net-value", labelKey: "nav.netValue" },
   { href: "/dashboard/reports/sales", labelKey: "rep.nav.sales" },
   { href: "/dashboard/reports/ranking", labelKey: "rep.nav.ranking" },
   { href: "/dashboard/reports/purchases", labelKey: "rep.nav.purchases" },

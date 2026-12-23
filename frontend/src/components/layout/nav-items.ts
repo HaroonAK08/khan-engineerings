@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
   BadgeDollarSign,
   Recycle,
+  Scale,
 } from "lucide-react";
 import type { MessageKey } from "@/lib/i18n/messages";
 
@@ -193,6 +194,11 @@ export const FINANCE_CHILDREN: NavChild[] = [
     labelKey: "nav.overview",
     href: "/dashboard/overview",
     icon: LayoutDashboard,
+  },
+  {
+    labelKey: "nav.netValue",
+    href: "/dashboard/reports/net-value",
+    icon: Scale,
   },
 ];
 

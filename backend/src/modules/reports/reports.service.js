@@ -3617,9 +3617,14 @@ const COMBINED_MODULES = [
   "payables",
 ];
 
-async function avgPurchaseRate(materialType) {
+async function avgPurchaseRate(materialType, asOf) {
   const rateRow = await Purchase.aggregate([
-    { $match: { materialType } },
+    {
+      $match: {
+        materialType,
+        ...dateRangeFilter("purchaseDate", null, asOf),
+      },
+    },
     {
       $group: {
         _id: null,
@@ -3827,6 +3832,158 @@ async function getPositionReport({ dateFrom, dateTo } = {}) {
       added: addedAssets,
     },
     claimsThisPeriod: await claimService.summarizePeriod(monthFrom, monthTo),
+  };
+}
+
+/**
+ * Ledger balance of each party or supplier at the end of a day: everything
+ * charged minus everything paid. Unlike the bill-by-bill allocation, money paid
+ * ahead still comes off later bills, so this agrees with the ledger screens.
+ * Positive balances are owed; negative ones are advances.
+ */
+function balancesAsOf(lines, asOf) {
+  const byId = new Map();
+  for (const { party, date, amount } of lines) {
+    const id = String(party?._id || party || "");
+    if (!id || !inDateRange(date, null, asOf)) continue;
+    const row = byId.get(id) || { id, name: "—", amount: 0 };
+    if (party.name) row.name = party.name;
+    row.amount = roundMoney(row.amount + (Number(amount) || 0));
+    byId.set(id, row);
+  }
+  const rows = [...byId.values()];
+  const owed = rows
+    .filter((r) => r.amount > 0.005)
+    .sort((a, b) => b.amount - a.amount);
+  return {
+    rows: owed,
+    total: roundMoney(owed.reduce((s, r) => s + r.amount, 0)),
+    advance: roundMoney(
+      rows.reduce((s, r) => s + Math.max(0, -r.amount), 0),
+    ),
+  };
+}
+
+/**
+ * What the business was worth at the end of one day:
+ * receivables + finished goods + raw material − money owed to suppliers.
+ */
+async function getNetValueReport({ date } = {}) {
+  const asOf = String(date || toIsoDateLocal(new Date())).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    throw httpError("Date is invalid", 400);
+  }
+  const CustomerInstrument = require("../customers/customer-instrument.model");
+
+  const [
+    receivablesData,
+    payablesData,
+    raw,
+    finished,
+    scrapRate,
+    daigRate,
+    passedCheques,
+  ] = await Promise.all([
+    loadReceivablesLedgerData(),
+    loadPayablesLedgerData(),
+    inventoryService.getRawStockAsOf(asOf),
+    inventoryService.getFinishedStock({ asOf }),
+    avgPurchaseRate("scrap", asOf),
+    avgPurchaseRate("daig", asOf),
+    CustomerInstrument.find({
+      status: "transferred",
+      ...dateRangeFilter("transfer.transferDate", null, asOf),
+    })
+      .select("customer amount")
+      .lean(),
+  ]);
+
+  const { builties, adjustments, payments, creditAdjustments } =
+    receivablesData;
+  const receivables = balancesAsOf(
+    [
+      ...builties.map((b) => ({
+        party: b.customer,
+        date: b.builtyDate,
+        amount: b.totalAmount,
+      })),
+      ...[...adjustments, ...creditAdjustments].map((a) => ({
+        party: a.customer,
+        date: a.entryDate,
+        amount: a.signedAmount,
+      })),
+      ...payments.map((p) => ({
+        party: p.customer,
+        date: p.paymentDate,
+        amount: -p.amount,
+      })),
+    ],
+    asOf,
+  );
+  const payables = balancesAsOf(
+    [
+      ...payablesData.purchases.map((p) => ({
+        party: p.supplier,
+        date: p.purchaseDate,
+        amount:
+          (p.totalAmount || 0) +
+          (p.freightAmount || 0) -
+          (p.discountAmount || 0),
+      })),
+      ...payablesData.ledger.map((e) => ({
+        party: e.supplier,
+        date: e.entryDate,
+        amount: e.type === "payment" ? -e.amount : e.signedAmount,
+      })),
+    ],
+    asOf,
+  );
+  const parties = receivables.rows;
+  const suppliers = payables.rows;
+
+  // A cheque passed to a supplier already lowers what we owe them, but the
+  // party's ledger still shows it as unpaid. Take it off, or it counts twice.
+  const passedByParty = new Map();
+  for (const c of passedCheques) {
+    const id = String(c.customer);
+    passedByParty.set(id, roundMoney((passedByParty.get(id) || 0) + c.amount));
+  }
+  const chequesPassed = roundMoney(
+    parties.reduce(
+      (sum, p) => sum + Math.min(p.amount, passedByParty.get(p.id) || 0),
+      0,
+    ),
+  );
+
+  const material = (kg, rate) => ({
+    kg,
+    rate: roundMoney(rate),
+    value: roundMoney(kg * rate),
+  });
+  const scrap = material(raw.scrapKg, scrapRate);
+  const daig = material(raw.daigKg, daigRate);
+
+  const receivable = receivables.total;
+  const payable = payables.total;
+  const finishedValue = roundMoney(finished.values.finishedSale);
+  const rawValue = roundMoney(scrap.value + daig.value);
+
+  return {
+    date: asOf,
+    receivable,
+    chequesPassed,
+    finished: { units: finished.totalUnits, value: finishedValue },
+    scrap,
+    daig,
+    rawValue,
+    payable,
+    partyAdvance: receivables.advance,
+    supplierAdvance: payables.advance,
+    netValue: roundMoney(
+      receivable - chequesPassed + finishedValue + rawValue - payable,
+    ),
+    parties,
+    suppliers,
   };
 }
 
@@ -5391,6 +5548,7 @@ module.exports = {
   getPaidReport,
   getPayablesReport,
   getPositionReport,
+  getNetValueReport,
   getYearlyCalendarReport,
   exportSales,
   exportPurchases,

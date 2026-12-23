@@ -63,6 +63,15 @@ async function position(req, res, next) {
   }
 }
 
+async function netValue(req, res, next) {
+  try {
+    const report = await reportsService.getNetValueReport(req.query);
+    res.json({ report });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function yearly(req, res, next) {
   try {
     const report = await reportsService.getYearlyCalendarReport(req.query);
@@ -268,6 +277,7 @@ module.exports = {
   paid,
   payables,
   position,
+  netValue,
   yearly,
   customerStatement,
   supplierStatement,

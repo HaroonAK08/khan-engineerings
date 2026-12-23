@@ -7,7 +7,7 @@ import {
   apiError,
   deleteLedgerEntry,
   deletePurchase,
-  formatDate,
+  formatLedgerDate,
   formatKg,
   formatMoney,
   updateLedgerEntry,
@@ -706,7 +706,7 @@ export function SupplierHistoryCalendar({
                         <TableRow key={item.key} className="bg-rose-50 dark:bg-rose-950/30">
                           <TableCell />
                           <TableCell className="font-data whitespace-nowrap">
-                            {formatDate(instrument.transfer?.bouncedDate || instrument.dueDate)}
+                            {formatLedgerDate(instrument.transfer?.bouncedDate || instrument.dueDate)}
                           </TableCell>
                           {showSupplierNames ? <TableCell /> : null}
                           <TableCell className="whitespace-normal">
@@ -749,7 +749,7 @@ export function SupplierHistoryCalendar({
                           label={t("common.tally")}
                         />
                         <TableCell className="font-data whitespace-nowrap">
-                          {formatDate(e.entryDate)}
+                          {formatLedgerDate(e.entryDate)}
                         </TableCell>
                         {showSupplierNames ? (
                           <TableCell className="font-medium whitespace-normal">

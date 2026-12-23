@@ -10,6 +10,9 @@ import { useI18n } from "@/hooks/use-i18n";
  * wider than the screen. Rows scroll inside it (hence the max height) so the
  * table header can stay pinned: a sideways scroller captures sticky children.
  *
+ * Tables inside are compact (`.dense-table` in globals.css) to fit more rows,
+ * and text wraps before the table is allowed to scroll sideways.
+ *
  * The buttons stick to the bottom of the page scroller, so ancestors in between
  * must use `overflow-clip`, not `overflow-hidden`. Their negative offsets cancel
  * the padding of <main> in the dashboard layout.
@@ -52,20 +55,22 @@ export function HorizontalScroll({ children }: { children: React.ReactNode }) {
     <>
       <div
         ref={scrollerRef}
-        className="max-h-[70svh] overflow-auto [&_[data-slot=table-header]]:sticky [&_[data-slot=table-header]]:top-0 [&_[data-slot=table-header]]:z-20 [&_[data-slot=table-header]]:bg-card [&_[data-slot=table-header]]:shadow-sm"
+        className="dense-table max-h-[calc(100svh-8rem)] overflow-auto [&_[data-slot=table-header]]:sticky [&_[data-slot=table-header]]:top-0 [&_[data-slot=table-header]]:z-20 [&_[data-slot=table-header]]:bg-card [&_[data-slot=table-header]]:shadow-sm"
         onScroll={update}
       >
-        <div ref={contentRef} className="w-max min-w-full">
+        <div ref={contentRef} className="w-full min-w-min">
           {children}
         </div>
       </div>
       {canLeft || canRight ? (
         <div
           dir="ltr"
-          className="sticky -bottom-3 z-30 flex justify-center gap-3 border-t bg-card p-2 sm:-bottom-4 lg:-bottom-6"
+          className="sticky -bottom-3 z-30 flex justify-center gap-2 border-t bg-card p-1 sm:-bottom-4 lg:-bottom-6"
         >
           <Button
             type="button"
+            size="sm"
+            className="h-7"
             disabled={!canLeft}
             onClick={() => scroll(-1)}
           >
@@ -74,6 +79,8 @@ export function HorizontalScroll({ children }: { children: React.ReactNode }) {
           </Button>
           <Button
             type="button"
+            size="sm"
+            className="h-7"
             disabled={!canRight}
             onClick={() => scroll(1)}
           >

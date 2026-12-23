@@ -14,6 +14,7 @@ router.get("/received", controller.received);
 router.get("/paid", controller.paid);
 router.get("/payables", controller.payables);
 router.get("/position", controller.position);
+router.get("/net-value", controller.netValue);
 router.get("/yearly", controller.yearly);
 
 router.get("/statements/customers/:id", controller.customerStatement);

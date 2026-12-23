@@ -306,6 +306,17 @@ export function formatDate(value: string) {
   });
 }
 
+/** For ledger rows: the year is left out when it is the current one. */
+export function formatLedgerDate(value: string) {
+  const date = new Date(value);
+  return date.toLocaleDateString(undefined, {
+    year:
+      date.getFullYear() === new Date().getFullYear() ? undefined : "2-digit",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export function supplierName(supplier: Purchase["supplier"]) {
   if (!supplier) return "—";
   if (typeof supplier === "string") return supplier;

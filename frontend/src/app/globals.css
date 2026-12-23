@@ -431,6 +431,41 @@ html.locale-ur .gap-1\.5 {
   }
 }
 
+/*
+  Ledger tables (HorizontalScroll): more rows on screen. Text stays large, but
+  padding, row buttons and fixed column widths are trimmed.
+*/
+.dense-table [data-slot="table"],
+.dense-table [data-slot="table"] .text-sm,
+.dense-table [data-slot="table"] .text-base {
+  font-size: 0.9rem !important; /* 18px */
+  line-height: 1.4 !important;
+}
+.dense-table [data-slot="table"] .text-xs,
+.dense-table [data-slot="table"] .text-\[11px\] {
+  font-size: 0.8rem !important; /* 16px */
+  line-height: 1.35 !important;
+}
+.dense-table [data-slot="table-head"],
+.dense-table [data-slot="table-cell"] {
+  padding: 0.35rem 0.3rem;
+}
+.dense-table [data-slot="table-head"] {
+  width: auto;
+  height: 2.5rem;
+  white-space: normal;
+  font-size: 0.9rem !important;
+}
+.dense-table [data-slot="table-cell"] [data-slot="button"] {
+  height: 2rem;
+}
+.dense-table [data-slot="table-cell"] .inline-flex.justify-end {
+  vertical-align: middle;
+}
+.dense-table [data-slot="table-cell"] [data-slot="button"].size-10 {
+  width: 2rem;
+}
+
 @keyframes status-pulse {
   0%,
   100% {

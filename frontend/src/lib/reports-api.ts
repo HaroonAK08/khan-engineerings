@@ -412,6 +412,32 @@ export async function getPositionReport(
   return data.report;
 }
 
+type NetValueBalance = { id: string; name: string; amount: number };
+
+export type NetValueReport = {
+  date: string;
+  receivable: number;
+  chequesPassed: number;
+  finished: { units: number; value: number };
+  scrap: { kg: number; rate: number; value: number };
+  daig: { kg: number; rate: number; value: number };
+  rawValue: number;
+  payable: number;
+  partyAdvance: number;
+  supplierAdvance: number;
+  netValue: number;
+  parties: NetValueBalance[];
+  suppliers: NetValueBalance[];
+};
+
+export async function getNetValueReport(date: string, signal?: AbortSignal) {
+  const { data } = await api.get<{ report: NetValueReport }>(
+    "/reports/net-value",
+    { signal, params: { date } },
+  );
+  return data.report;
+}
+
 export type ExportKind =
   | "sales"
   | "purchases"
