@@ -296,13 +296,16 @@ export function PartyHistoryCalendar({
     });
   }, [filteredRows, dateFrom, openingBalance]);
 
-  const pendingInstruments = useMemo(
-    () =>
-      instruments.filter(
-        (i) => i.status !== "received" && i.status !== "bounced",
-      ),
-    [instruments],
-  );
+  // A transferred cheque with its own credit line is already in the ledger rows.
+  const pendingInstruments = useMemo(() => {
+    const credited = new Set(entries.map((e) => e.instrument).filter(Boolean));
+    return instruments.filter(
+      (i) =>
+        i.status !== "received" &&
+        i.status !== "bounced" &&
+        !credited.has(i._id),
+    );
+  }, [instruments, entries]);
   // Bounced cheques are no longer pending, but the ledger should still say the
   // bank refused them and on which day.
   const bouncedInstruments = useMemo(
@@ -414,6 +417,7 @@ export function PartyHistoryCalendar({
         : t("customerDetail.khataPayment");
     }
     if (e.type === "adjustment") {
+      if (e.instrument) return e.notes;
       if (isCreditAdjustment(e)) {
         const no = claimCreditNo(e.notes);
         return no
@@ -639,7 +643,7 @@ export function PartyHistoryCalendar({
           confirmDuplicate,
         }),
       );
-      toast.success("Cheque transferred to supplier.");
+      toast.success("Cheque transferred — party and supplier balances updated.");
       setTransferOpen(false);
       await onChanged();
     } catch (err) {
@@ -1054,9 +1058,9 @@ export function PartyHistoryCalendar({
                     const isInvoice = e.type === "invoice";
                     const isCleared = Math.abs(row.baqaya) <= 0.001;
                     const invoiceBuiltyId = isInvoice ? builtyIdOf(e) : "";
-                    const linkedInstrument = receivedByPayment.get(
-                      ledgerPaymentId(e),
-                    );
+                    const linkedInstrument = e.instrument
+                      ? instruments.find((i) => i._id === e.instrument)
+                      : receivedByPayment.get(ledgerPaymentId(e));
                     const openBuilty = () => {
                       if (!invoiceBuiltyId) {
                         toast.error(t("customerDetail.builtyMissing"));

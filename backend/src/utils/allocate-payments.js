@@ -22,7 +22,10 @@ function byDateThenId(a, b) {
 /**
  * Each payment first covers this calendar month's invoices dated on/before the
  * payment, then older invoices, then previous-pending adjustments.
- * Never applies to charges dated after the payment (avoids Sep 17 paying Sep 29).
+ * A payment never settles a later charge while an earlier one is open (avoids
+ * Sep 17 paying Sep 29). Only money left over after every payment has been placed
+ * is an advance; it then settles whatever is still open, oldest first, so the
+ * unpaid total always equals the ledger balance.
  */
 function allocateThisMonthFirst(chargesInput, paymentsInput) {
   const charges = (chargesInput || []).map((c) => {
@@ -51,10 +54,22 @@ function allocateThisMonthFirst(chargesInput, paymentsInput) {
 
   charges.sort(byDateThenId);
   const applications = [];
+  const advances = [];
+
+  function apply(payment, left, targets) {
+    for (const c of targets) {
+      if (left <= 0) break;
+      const take = roundMoney(Math.min(c.remaining, left));
+      if (take <= 0) continue;
+      c.paid = roundMoney(c.paid + take);
+      c.remaining = roundMoney(c.remaining - take);
+      left = roundMoney(left - take);
+      applications.push({ paymentId: payment.id, chargeId: c.id, amount: take });
+    }
+    return left;
+  }
 
   for (const payment of payments) {
-    let left = payment.amount;
-    if (left <= 0) continue;
     const month = monthKey(payment.date);
     // Only charges that already existed on the payment date.
     const open = charges.filter((c) => c.remaining > 0.001 && c.date <= payment.date);
@@ -63,18 +78,12 @@ function allocateThisMonthFirst(chargesInput, paymentsInput) {
     const older = invoices.filter((c) => c.month < month).sort(byDateThenId);
     const adjustments = open.filter((c) => c.kind === "adjustment").sort(byDateThenId);
 
-    for (const c of [...sameMonth, ...older, ...adjustments]) {
-      if (left <= 0) break;
-      const take = Math.min(c.remaining, left);
-      c.paid = roundMoney(c.paid + take);
-      c.remaining = roundMoney(c.remaining - take);
-      left = roundMoney(left - take);
-      applications.push({
-        paymentId: payment.id,
-        chargeId: c.id,
-        amount: roundMoney(take),
-      });
-    }
+    const left = apply(payment, payment.amount, [...sameMonth, ...older, ...adjustments]);
+    if (left > 0) advances.push({ payment, left });
+  }
+
+  for (const { payment, left } of advances) {
+    apply(payment, left, charges);
   }
 
   charges.applications = applications;

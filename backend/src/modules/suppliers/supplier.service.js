@@ -153,7 +153,9 @@ async function remove(id) {
   if (purchaseCount > 0) {
     throw httpError("Cannot delete supplier with purchases. Deactivate instead.", 409);
   }
-  await LedgerEntry.deleteMany({ supplier: id });
+  if (await LedgerEntry.exists({ supplier: id })) {
+    throw httpError("Cannot delete supplier with ledger entries. Deactivate instead.", 409);
+  }
   await supplier.deleteOne();
   return { ok: true };
 }

@@ -1007,6 +1007,21 @@ async function writeFinishedSale(builty) {
   }
 }
 
+/** Metal that came back into raw stock from reworked claims. */
+async function claimReturnedKg(materialType) {
+  const [row] = await StockMovement.aggregate([
+    {
+      $match: {
+        itemType: materialTypeToItemType(materialType),
+        direction: "in",
+        reason: "claim_return",
+      },
+    },
+    { $group: { _id: null, kg: { $sum: "$quantity" } } },
+  ]);
+  return roundQty(row?.kg || 0);
+}
+
 /** Rebuild finished-goods ledger from production + builties + claims so as-of dates match documents. */
 async function rebuildFinishedGoodsLedger() {
   const Builty = require("../builty/builty.model");
@@ -1134,6 +1149,7 @@ async function syncHistoryFromExisting() {
 }
 
 module.exports = {
+  claimReturnedKg,
   getDefaultWarehouse,
   getOldWarehouse,
   ensureStockWarehouses,

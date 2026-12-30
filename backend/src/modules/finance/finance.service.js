@@ -174,6 +174,22 @@ async function sumField(Model, match, amountField = "amount") {
   };
 }
 
+/** What a purchase really cost: material plus freight, less any discount. */
+const PURCHASE_NET = {
+  $subtract: [
+    { $add: ["$totalAmount", { $ifNull: ["$freightAmount", 0] }] },
+    { $ifNull: ["$discountAmount", 0] },
+  ],
+};
+
+async function sumPurchasesNet(match) {
+  const [row] = await Purchase.aggregate([
+    { $match: match },
+    { $group: { _id: null, total: { $sum: PURCHASE_NET }, count: { $sum: 1 } } },
+  ]);
+  return { total: roundMoney(row?.total || 0), count: row?.count || 0 };
+}
+
 async function getOverview(query = {}) {
   const { from, to } = periodBounds(query);
   const settingsService = require("../settings/settings.service");
@@ -204,7 +220,7 @@ async function getOverview(query = {}) {
       { ...dateMatch("entryDate", from, to), type: "payment", method: { $ne: "cheque" } },
       "amount"
     ),
-    sumField(Purchase, dateMatch("purchaseDate", from, to), "totalAmount"),
+    sumPurchasesNet(dateMatch("purchaseDate", from, to)),
     sumField(BatchExpense, expenseMatch, "amount"),
     sumField(FinanceEntry, { ...dateMatch("entryDate", from, to), type: "income" }, "amount"),
     sumField(FinanceEntry, { ...dateMatch("entryDate", from, to), type: "expense" }, "amount"),
@@ -340,7 +356,7 @@ async function getMonthly(query = {}) {
       month: from.getMonth() + 1,
       label: `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}`,
       revenue: overview.profitAndLoss.revenue,
-      expenses: overview.profitAndLoss.pnlExpenseTotal,
+      expenses: overview.expenses.pnlExpenseTotal,
       netProfit: overview.profitAndLoss.netProfit,
       cashIn: overview.cashFlow.cashIn,
       cashOut: overview.cashFlow.cashOut,
@@ -491,7 +507,7 @@ async function getYearProgress(query = {}) {
       {
         $group: {
           _id: { y: { $year: "$purchaseDate" }, m: { $month: "$purchaseDate" } },
-          purchaseSpend: { $sum: "$totalAmount" },
+          purchaseSpend: { $sum: PURCHASE_NET },
           purchaseKg: { $sum: "$quantityKg" },
           purchaseCount: { $sum: 1 },
         },
@@ -507,7 +523,14 @@ async function getYearProgress(query = {}) {
       },
     ]),
     LedgerEntry.aggregate([
-      { $match: { ...dateMatch("entryDate", from, to), type: "payment" } },
+      // A party cheque passed to a supplier is not cash going out.
+      {
+        $match: {
+          ...dateMatch("entryDate", from, to),
+          type: "payment",
+          method: { $ne: "cheque" },
+        },
+      },
       {
         $group: {
           _id: { y: { $year: "$entryDate" }, m: { $month: "$entryDate" } },
@@ -686,7 +709,7 @@ async function getSupplierExpenses(query = {}) {
     {
       $group: {
         _id: "$supplier",
-        purchaseSpend: { $sum: "$totalAmount" },
+        purchaseSpend: { $sum: PURCHASE_NET },
         purchaseCount: { $sum: 1 },
         kg: { $sum: "$quantityKg" },
       },
@@ -1318,6 +1341,7 @@ function mergeProductionMarginReports(parts, { from, to }) {
 
   finalizeFamilyTotals(byFamily.hub);
   finalizeFamilyTotals(byFamily.drum);
+  finalizeFamilyTotals(byFamily.other);
 
   summary.pieces = Math.round(summary.pieces || 0);
   summary.scrapKg = roundKg(summary.scrapKg);
@@ -1771,6 +1795,7 @@ async function computeProductionMarginForPeriod(query = {}) {
         revenue,
         units,
         avgSellPerPiece: units > 0 ? revenue / units : 0,
+        reworkLoss: claimRow.mfgLoss || 0,
       };
       const fam = ["hub", "drum", "other"].includes(claimRow.family) ? claimRow.family : "hub";
       byFamily[fam].revenue = roundMoney(byFamily[fam].revenue - (claimRow.refund || 0));
@@ -1785,7 +1810,9 @@ async function computeProductionMarginForPeriod(query = {}) {
       drumSales: roundMoney(byFamily.drum.revenue),
       hubUnits: byFamily.hub.units,
       drumUnits: byFamily.drum.units,
-      totalSales: roundMoney(byFamily.hub.revenue + byFamily.drum.revenue),
+      totalSales: roundMoney(
+        byFamily.hub.revenue + byFamily.drum.revenue + byFamily.other.revenue
+      ),
       totalUnits: byFamily.hub.units + byFamily.drum.units,
       builtyCount: allBuiltyIds.size,
       salesReturns: roundMoney(claimsPeriod.totalRefund || 0),
@@ -2126,7 +2153,12 @@ async function computeProductionMarginForPeriod(query = {}) {
   const productRows = [
     ...producedRows.map(buildProductCostRow),
     ...[...byProductMap.values()]
-      .filter((r) => !(r.pieces > 0) && (periodSales[r.productId]?.units || 0) > 0)
+      // Net units go negative when a month has only returns; dropping those rows
+      // lost the refund from profit.
+      .filter((r) => {
+        const sold = periodSales[r.productId];
+        return !(r.pieces > 0) && Boolean(sold?.units || sold?.revenue);
+      })
       .map(buildProductCostRow),
   ];
 
@@ -2147,6 +2179,8 @@ async function computeProductionMarginForPeriod(query = {}) {
   byFamily.drum.sellValue = periodSalesAgg.drumSales;
   byFamily.hub.unitsSold = periodSalesAgg.hubUnits;
   byFamily.drum.unitsSold = periodSalesAgg.drumUnits;
+  byFamily.other.sellValue = periodSalesAgg.otherSales;
+  byFamily.other.unitsSold = periodSalesAgg.otherUnits;
   for (const totals of Object.values(byFamily)) {
     totals.costPerKg =
       totals.finishedKg > 0 ? roundMoney(totals.totalCost / totals.finishedKg) : null;
@@ -2219,6 +2253,9 @@ async function computeProductionMarginForPeriod(query = {}) {
       costSource = "period_production";
     }
 
+    // Work and metal lost when returned pieces were melted down again.
+    soldCogs = roundMoney(soldCogs + (periodSales[row.productId]?.reworkLoss || 0));
+
     const profit = roundMoney(row.sellValue - soldCogs);
     row.soldCogs = soldCogs;
     row.profit = profit;
@@ -2233,14 +2270,13 @@ async function computeProductionMarginForPeriod(query = {}) {
     return b.profit - a.profit;
   });
 
-  byFamily.hub.profit = roundMoney(
-    productRows.filter((r) => (r.family || "hub") !== "drum").reduce((s, r) => s + r.profit, 0)
-  );
-  byFamily.drum.profit = roundMoney(
-    productRows.filter((r) => r.family === "drum").reduce((s, r) => s + r.profit, 0)
-  );
   for (const key of Object.keys(byFamily)) {
     const t = byFamily[key];
+    t.profit = roundMoney(
+      productRows
+        .filter((r) => (byFamily[r.family] ? r.family : "hub") === key)
+        .reduce((s, r) => s + r.profit, 0)
+    );
     t.marginPct = t.sellValue > 0 ? roundMoney((t.profit / t.sellValue) * 100) : null;
   }
 
@@ -3109,24 +3145,14 @@ async function computePartySalesMarginForPeriod(query = {}) {
   const partyMap = new Map();
   let salesmanSoldKg = 0;
 
-  for (const row of salesRows) {
-    const pid = String(row.customerId || "unknown");
-    const product = productMap.get(String(row.productId)) || {};
-    const family = ["hub", "drum", "other"].includes(product.family) ? product.family : "hub";
-    const weightKg = Number(row.itemWeightKg) > 0 ? Number(row.itemWeightKg) : 0;
-    const qty = Number(row.quantity) || 0;
-    const kg = weightKg * qty;
-    const amount = Number(row.lineTotal) || 0;
-    const groupName = row.groupName || "(no group)";
-    const salesmanChannel = isSalesmanGroupName(groupName);
-
+  function ensureMarginParty(pid, { name, groupId, groupName }) {
     if (!partyMap.has(pid)) {
       partyMap.set(pid, {
         partyId: pid,
-        partyName: row.customerName || "Unknown party",
-        groupId: row.groupId ? String(row.groupId) : null,
+        partyName: name || "Unknown party",
+        groupId: groupId ? String(groupId) : null,
         groupName,
-        salesmanChannel,
+        salesmanChannel: isSalesmanGroupName(groupName),
         hubQty: 0,
         drumQty: 0,
         otherQty: 0,
@@ -3136,9 +3162,28 @@ async function computePartySalesMarginForPeriod(query = {}) {
         hubSale: 0,
         drumSale: 0,
         otherSale: 0,
+        hubLoss: 0,
+        drumLoss: 0,
+        otherLoss: 0,
       });
     }
-    const p = partyMap.get(pid);
+    return partyMap.get(pid);
+  }
+
+  for (const row of salesRows) {
+    const pid = String(row.customerId || "unknown");
+    const product = productMap.get(String(row.productId)) || {};
+    const family = ["hub", "drum", "other"].includes(product.family) ? product.family : "hub";
+    const weightKg = Number(row.itemWeightKg) > 0 ? Number(row.itemWeightKg) : 0;
+    const qty = Number(row.quantity) || 0;
+    const kg = weightKg * qty;
+    const amount = Number(row.lineTotal) || 0;
+    const groupName = row.groupName || "(no group)";
+    const p = ensureMarginParty(pid, {
+      name: row.customerName,
+      groupId: row.groupId,
+      groupName,
+    });
     if (family === "drum") {
       p.drumQty += qty;
       p.drumKg += kg;
@@ -3160,6 +3205,21 @@ async function computePartySalesMarginForPeriod(query = {}) {
     }
   }
   salesmanSoldKg = roundKg(salesmanSoldKg);
+
+  // Take returned goods back off each party, as the sales report does.
+  const claimLines = await require("../claims/claim.service").listPeriodLines(from, to);
+  for (const line of claimLines) {
+    const p = ensureMarginParty(line.customerId || "unknown", {
+      name: line.customerName,
+      groupId: line.groupId,
+      groupName: line.groupName || "(no group)",
+    });
+    p[`${line.family}Qty`] -= line.quantity;
+    p[`${line.family}Kg`] -= line.kg;
+    p[`${line.family}Sale`] -= line.refund;
+    p[`${line.family}Loss`] += line.mfgLoss;
+  }
+
   const salesmanPerSoldKg =
     salesmanSoldKg > 0 ? roundMoney(salesmanLoad / salesmanSoldKg) : 0;
 
@@ -3187,8 +3247,10 @@ async function computePartySalesMarginForPeriod(query = {}) {
       const hubMfgPerKg = p.salesmanChannel ? hubMfgSalesman : hubFactoryCostPerKg;
       const drumMfgPerKg = p.salesmanChannel ? drumMfgSalesman : drumFactoryCostPerKg;
 
-      const hubMfg = hubMfgPerKg != null ? roundMoney(hubKg * hubMfgPerKg) : 0;
-      const drumMfg = drumMfgPerKg != null ? roundMoney(drumKg * drumMfgPerKg) : 0;
+      const hubMfg = roundMoney((hubMfgPerKg != null ? hubKg * hubMfgPerKg : 0) + p.hubLoss);
+      const drumMfg = roundMoney(
+        (drumMfgPerKg != null ? drumKg * drumMfgPerKg : 0) + p.drumLoss
+      );
       const totalMfg = roundMoney(hubMfg + drumMfg);
       const hubProfit = roundMoney(hubSale - hubMfg);
       const drumProfit = roundMoney(drumSale - drumMfg);
@@ -3234,7 +3296,7 @@ async function computePartySalesMarginForPeriod(query = {}) {
         profitPerKg,
       };
     })
-    .filter((p) => p.totalKg > 0 || p.totalSale > 0)
+    .filter((p) => p.totalKg !== 0 || p.totalSale !== 0)
     .sort((a, b) => a.profit - b.profit);
 
   const totals = parties.reduce(

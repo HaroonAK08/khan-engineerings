@@ -182,6 +182,8 @@ export type CustomerLedgerEntry = {
       }
     | null;
   payment?: string | { _id: string; amount: number; method?: string } | null;
+  /** Set on the credit given for a cheque passed to a supplier. */
+  instrument?: string | null;
   entryDate: string;
   notes: string;
 };

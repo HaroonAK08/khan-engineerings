@@ -292,6 +292,7 @@ async function update(id, data) {
   const purchase = await Purchase.findById(id);
   if (!purchase) throw httpError("Purchase not found", 404);
 
+  const oldSupplierId = String(purchase.supplier);
   if (data.supplier) {
     await supplierService.getById(data.supplier);
     purchase.supplier = data.supplier;
@@ -386,8 +387,14 @@ async function update(id, data) {
     await ledger.save();
   }
 
-  const { syncPurchasePaid } = require("../ledger/ledger.service");
+  const {
+    syncPurchasePaid,
+    syncSupplierPurchaseBalances,
+  } = require("../ledger/ledger.service");
   await syncPurchasePaid(purchase._id);
+  if (oldSupplierId !== String(purchase.supplier)) {
+    await syncSupplierPurchaseBalances(oldSupplierId);
+  }
 
   try {
     const inventoryService = require("../inventory/inventory.service");
@@ -413,6 +420,8 @@ async function remove(id) {
     console.error("Inventory movement cleanup (purchase) failed:", e.message);
   }
   await purchase.deleteOne();
+  const ledgerService = require("../ledger/ledger.service");
+  await ledgerService.syncSupplierPurchaseBalances(purchase.supplier);
   return { ok: true };
 }
 
@@ -466,7 +475,10 @@ async function computeStockForMaterial(materialType) {
       ) / 1000;
   }
 
-  const availableKg = Math.round((purchasedKg - consumedKg) * 1000) / 1000;
+  const returnedKg = await require("../inventory/inventory.service").claimReturnedKg(
+    materialType,
+  );
+  const availableKg = roundKg(purchasedKg + returnedKg - consumedKg);
 
   return {
     material: materialType,
@@ -474,6 +486,7 @@ async function computeStockForMaterial(materialType) {
     unit: "kg",
     purchasedKg,
     consumedKg,
+    returnedKg,
     totalKg: availableKg,
     availableKg,
     totalSpend: roundMoney(row.totalSpend || 0),

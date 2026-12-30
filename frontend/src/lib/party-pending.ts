@@ -137,7 +137,7 @@ function chargeHref(entry: PendingLedgerEntry) {
 
 function applyPay(charges: PendingCharge[], payment: { date: string; amount: number }) {
   let left = roundMoney(payment.amount);
-  if (left <= 0) return;
+  if (left <= 0) return 0;
 
   const month = monthKey(payment.date);
   // Only charges that already existed on the payment date.
@@ -160,6 +160,7 @@ function applyPay(charges: PendingCharge[], payment: { date: string; amount: num
     c.remaining = roundMoney(c.remaining - take);
     left = roundMoney(left - take);
   }
+  return left;
 }
 
 export function allocatePartyPending(entries: PendingLedgerEntry[]): PendingCharge[] {
@@ -190,7 +191,17 @@ export function allocatePartyPending(entries: PendingLedgerEntry[]): PendingChar
 
   charges.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   payments.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  for (const payment of payments) applyPay(charges, payment);
+  let advance = 0;
+  for (const payment of payments) advance = roundMoney(advance + applyPay(charges, payment));
+  // Money left over once every payment is placed is an advance: it settles what is
+  // still open, oldest first. Keep in step with backend/src/utils/allocate-payments.js.
+  for (const c of charges) {
+    if (advance <= 0) break;
+    const take = roundMoney(Math.min(c.remaining, advance));
+    c.paid = roundMoney(c.paid + take);
+    c.remaining = roundMoney(c.remaining - take);
+    advance = roundMoney(advance - take);
+  }
   return charges;
 }
 

@@ -312,7 +312,7 @@ export default function PayablesReportPage() {
                             </TableCell>
                             <TableCell>{r.partyName}</TableCell>
                             <TableCell className="capitalize text-muted-foreground">
-                              {r.materialType || "scrap"}
+                              {r.type === "previous_pending" ? "—" : r.materialType || "scrap"}
                             </TableCell>
                             <TableCell className="font-data text-right text-xs">
                               {formatMoney(r.discountAmount || 0)}

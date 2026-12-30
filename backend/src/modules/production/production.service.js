@@ -223,7 +223,10 @@ async function getAvailableMaterialKg(materialType, excludeBatchId = null) {
   ]);
   const purchasedKg = purchased[0]?.totalKg || 0;
   const consumed = await sumNetConsumedForMaterial(materialType, excludeBatchId);
-  return roundKg(purchasedKg - consumed);
+  const returnedKg = await require("../inventory/inventory.service").claimReturnedKg(
+    materialType
+  );
+  return roundKg(purchasedKg + returnedKg - consumed);
 }
 
 async function getAvailableStockKg(excludeBatchId = null) {

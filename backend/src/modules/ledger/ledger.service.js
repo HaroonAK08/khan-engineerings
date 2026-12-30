@@ -264,6 +264,13 @@ async function updateEntry(supplierId, entryId, data) {
     throw httpError("Edit this purchase from inventory / purchase history", 400);
   }
 
+  if (
+    entry.sourceInstrument &&
+    data.amount !== undefined &&
+    roundMoney(Number(data.amount)) !== entry.amount
+  ) {
+    throw httpError("This payment is a party cheque, so its amount cannot be changed", 400);
+  }
   if (data.amount !== undefined) {
     const n = Number(data.amount);
     if (entry.type === "payment") {
@@ -285,6 +292,15 @@ async function updateEntry(supplierId, entryId, data) {
   }
 
   await entry.save();
+  if (entry.sourceInstrument && data.entryDate !== undefined) {
+    const CustomerInstrument = require("../customers/customer-instrument.model");
+    const { moveChequeCredit } = require("../customers/cheque-credit");
+    await CustomerInstrument.updateOne(
+      { _id: entry.sourceInstrument, "transfer.ledgerEntry": entry._id },
+      { $set: { "transfer.transferDate": entry.entryDate } }
+    );
+    await moveChequeCredit(entry.sourceInstrument, entry.entryDate);
+  }
   await syncSupplierPurchaseBalances(supplierId);
 
   const populated = await LedgerEntry.findById(entry._id).populate("purchase", PURCHASE_POPULATE);
@@ -306,6 +322,8 @@ async function removeEntry(supplierId, entryId) {
       { _id: entry.sourceInstrument, "transfer.ledgerEntry": entry._id },
       { $set: { status: "pending", "transfer.supplier": null, "transfer.ledgerEntry": null, "transfer.transferDate": null, "transfer.notes": "" } }
     );
+    const { removeChequeCredit } = require("../customers/cheque-credit");
+    await removeChequeCredit(entry.sourceInstrument);
   }
   await syncSupplierPurchaseBalances(supplierId);
   const balance = await getBalance(supplierId);

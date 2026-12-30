@@ -616,7 +616,7 @@ export default function ChequesPage() {
         ),
       );
       if (cancelled) return;
-      toast.success("Cheque transferred — supplier balance updated.");
+      toast.success("Cheque transferred — party and supplier balances updated.");
       setTransferring(null);
       await load({ silent: true });
     } catch (err) {
@@ -629,8 +629,8 @@ export default function ChequesPage() {
   async function bounceNow(i: CustomerInstrument) {
     const supplier = supplierOf(i);
     const ok = window.confirm(
-      `Mark this cheque bounced? ${formatMoney(i.amount)} will be taken back off ` +
-        `${supplier ? supplier.name : "the supplier"}'s account, because the bank ` +
+      `Mark this cheque bounced? ${formatMoney(i.amount)} will be owed again by the party ` +
+        `and owed again to ${supplier ? supplier.name : "the supplier"}, because the bank ` +
         "refused it. The cheque moves to Bounced.",
     );
     if (!ok) return;
@@ -638,7 +638,7 @@ export default function ChequesPage() {
       await bounceCustomerInstrument(customerOf(i).id, i._id, {
         bouncedDate: todayInput(),
       });
-      toast.success("Cheque bounced — supplier payment reversed.");
+      toast.success("Cheque bounced — party and supplier balances reversed.");
       await load({ silent: true });
     } catch (err) {
       toast.error(apiError(err, "Could not transfer cheque."));

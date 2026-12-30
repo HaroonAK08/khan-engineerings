@@ -517,6 +517,7 @@ async function updateBuilty(id, data) {
   if (data.builtyDate !== undefined) {
     builty.builtyDate = parseDate(data.builtyDate, "Builty date");
   }
+  const headerChanged = builty.isModified("builtyDate") || builty.isModified("builtyNo");
   if (data.notes !== undefined) builty.notes = String(data.notes || "").trim();
 
   let warehouseChanged = false;
@@ -564,11 +565,11 @@ async function updateBuilty(id, data) {
 
     const partyPriceService = require("../party-prices/party-product-price.service");
     await partyPriceService.rememberFromItems(builty.customer, items);
-  } else if (warehouseChanged) {
+  } else if (warehouseChanged || headerChanged) {
     await inventoryService.writeFinishedSale(builty);
   }
 
-  if (data.discountAmount !== undefined || itemsChanged) {
+  if (data.discountAmount !== undefined || itemsChanged || headerChanged) {
     const subtotal = itemsSubtotal(builty);
     const discountInput =
       data.discountAmount !== undefined ? data.discountAmount : builty.discountAmount;
@@ -618,6 +619,12 @@ async function updateBuilty(id, data) {
       );
     }
     const Claim = require("../claims/claim.model");
+    // A claim's credit is not linked to the builty, so it has to move separately.
+    const creditIds = await Claim.distinct("ledgerEntry", { builty: builty._id });
+    await CustomerLedgerEntry.updateMany(
+      { _id: { $in: creditIds.filter(Boolean) } },
+      { $set: { customer: nextCustomerId } }
+    );
     await Claim.updateMany(
       { builty: builty._id },
       { $set: { customer: nextCustomerId } }
@@ -791,7 +798,10 @@ async function removeBuilty(id) {
   await inventoryService.deleteMovementsByRef("builty_edit", builty._id);
   await inventoryService.deleteMovementsByRef("builty_delete", builty._id);
 
-  await CustomerLedgerEntry.deleteMany({ builty: builty._id });
+  // Money received stays on the party's account; only the invoice goes.
+  await CustomerLedgerEntry.deleteMany({ builty: builty._id, type: "invoice" });
+  await CustomerLedgerEntry.updateMany({ builty: builty._id }, { $set: { builty: null } });
+  await CustomerPayment.updateMany({ builty: builty._id }, { $set: { builty: null } });
   const customerId = builty.customer;
   await builty.deleteOne();
   await syncCustomerBuiltyPaymentStatuses(customerId);

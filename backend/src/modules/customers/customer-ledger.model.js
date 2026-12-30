@@ -8,6 +8,8 @@ const customerLedgerSchema = new mongoose.Schema(
     signedAmount: { type: Number, default: null },
     builty: { type: mongoose.Schema.Types.ObjectId, ref: "Builty", default: null },
     payment: { type: mongoose.Schema.Types.ObjectId, ref: "CustomerPayment", default: null },
+    /** Set on the credit given for a cheque passed to a supplier. */
+    instrument: { type: mongoose.Schema.Types.ObjectId, ref: "CustomerInstrument", default: null },
     entryDate: { type: Date, required: true, index: true },
     notes: { type: String, trim: true, default: "" },
   },

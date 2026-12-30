@@ -62,8 +62,12 @@ function claimCreditNotes(claimNo, amount) {
 
 async function nextClaimNo() {
   const prefix = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const count = await Claim.countDocuments({ claimNo: new RegExp(`^CLAIM-${prefix}`) });
-  return `CLAIM-${prefix}-${String(count + 1).padStart(3, "0")}`;
+  // Highest number used, not a count: after a delete the count repeats a number.
+  const claims = await Claim.find({ claimNo: new RegExp(`^CLAIM-${prefix}-\\d+$`) })
+    .select("claimNo")
+    .lean();
+  const last = claims.reduce((max, c) => Math.max(max, Number(c.claimNo.split("-")[2]) || 0), 0);
+  return `CLAIM-${prefix}-${String(last + 1).padStart(3, "0")}`;
 }
 
 let repairedLegacyCuts = false;
@@ -685,6 +689,16 @@ async function create(data) {
   return getById(claim._id);
 }
 
+/** Stock, party credit and rework loss for a claim whose items are already saved. */
+async function applyClaimEffects(claim) {
+  const builty = claim.builty ? await Builty.findById(claim.builty).select("warehouse") : null;
+  const warehouse =
+    builty?.warehouse || (await inventoryService.getDefaultWarehouse())._id;
+  await applyStockEffects(claim, claim.items, warehouse);
+  await applyPartyCredit(claim, claim.refundAmount);
+  await postReworkManufacturingLoss(claim, claim.mfgLossAmount);
+}
+
 async function update(id, data) {
   await repairLegacyBuiltyBoundClaims();
   const claim = await Claim.findById(id);
@@ -703,7 +717,12 @@ async function update(id, data) {
       if (!["open", "resolved", "cancelled"].includes(data.status)) {
         throw httpError("Invalid status", 400);
       }
+      const wasCancelled = claim.status === "cancelled";
+      const isCancelled = data.status === "cancelled";
+      // Reports skip cancelled claims, so the credit and stock must go too.
+      if (isCancelled && !wasCancelled) await reverseClaimEffects(claim);
       claim.status = data.status;
+      if (wasCancelled && !isCancelled) await applyClaimEffects(claim);
     }
     if (data.notes !== undefined) claim.notes = data.notes.trim();
     if (data.reworkBatch !== undefined) claim.reworkBatch = data.reworkBatch || null;
@@ -754,17 +773,13 @@ async function update(id, data) {
   if (data.status && ["open", "resolved", "cancelled"].includes(data.status)) {
     claim.status = data.status;
   }
-  claim.refundAmount = 0;
+  claim.refundAmount = roundMoney(refundTotal);
   claim.ledgerEntry = null;
   await claim.save();
-
-  const warehouse =
-    builty?.warehouse || (await inventoryService.getDefaultWarehouse())._id;
-  await applyStockEffects(claim, items, warehouse);
-  const applied = await applyPartyCredit(claim, refundTotal);
-  claim.refundAmount = roundMoney(applied);
-  await claim.save();
-  await postReworkManufacturingLoss(claim, mfgLossTotal);
+  if (claim.status !== "cancelled") {
+    await applyClaimEffects(claim);
+    await claim.save();
+  }
 
   return getById(claim._id);
 }
@@ -775,6 +790,50 @@ async function remove(id) {
   await reverseClaimEffects(claim);
   await claim.deleteOne();
   return { ok: true };
+}
+
+/**
+ * One line's share of the credit actually given. The claim header is what reached
+ * the party's ledger, so lines are scaled to it — including down to zero.
+ */
+function creditedRefund(claim, item) {
+  const header = roundMoney(claim.refundAmount || 0);
+  const lineSum = roundMoney(
+    (claim.items || []).reduce((s, i) => s + (Number(i.refundAmount) || 0), 0)
+  );
+  const refund = Number(item.refundAmount) || 0;
+  if (lineSum > 0 && Math.abs(header - lineSum) > 0.009) {
+    return roundMoney((refund / lineSum) * header);
+  }
+  return refund;
+}
+
+/** Returned goods per party for a period, for party-wise margin. */
+async function listPeriodLines(from, to) {
+  const claims = await Claim.find({
+    status: { $ne: "cancelled" },
+    claimDate: { $gte: from, $lte: to },
+  })
+    .populate({ path: "customer", select: "name group", populate: { path: "group", select: "name" } })
+    .populate("items.product", "family weightKg")
+    .lean();
+  return claims.flatMap((claim) =>
+    (claim.items || []).map((item) => {
+      const quantity = Number(item.quantity) || 0;
+      const family = item.product?.family;
+      return {
+        customerId: claim.customer?._id ? String(claim.customer._id) : "",
+        customerName: claim.customer?.name || "",
+        groupId: claim.customer?.group?._id || null,
+        groupName: claim.customer?.group?.name || "",
+        family: family === "drum" || family === "other" ? family : "hub",
+        quantity,
+        kg: quantity * (Number(item.weightKg) || Number(item.product?.weightKg) || 0),
+        refund: creditedRefund(claim, item),
+        mfgLoss: Number(item.mfgLossAmount) || 0,
+      };
+    })
+  );
 }
 
 async function summarizePeriod(from, to, { customer } = {}) {
@@ -801,9 +860,6 @@ async function summarizePeriod(from, to, { customer } = {}) {
   for (const claim of claims) {
     const header = roundMoney(claim.refundAmount || 0);
     totalRefund = roundMoney(totalRefund + header);
-    const lineSum = roundMoney(
-      (claim.items || []).reduce((s, i) => s + (Number(i.refundAmount) || 0), 0)
-    );
     for (const item of claim.items || []) {
       const pid = productIdOf(item.product);
       if (!pid) continue;
@@ -811,16 +867,14 @@ async function summarizePeriod(from, to, { customer } = {}) {
         item.product && typeof item.product === "object" ? item.product.family : "";
       const family = rawFamily === "drum" || rawFamily === "other" ? rawFamily : "hub";
       const qty = Number(item.quantity) || 0;
-      let refund = Number(item.refundAmount) || 0;
-      if (header > 0 && lineSum > 0 && Math.abs(header - lineSum) > 0.009) {
-        refund = roundMoney((refund / lineSum) * header);
-      }
-      const row = byProduct[pid] || { refund: 0, units: 0, family, name: "" };
+      const refund = creditedRefund(claim, item);
+      const row = byProduct[pid] || { refund: 0, units: 0, mfgLoss: 0, family, name: "" };
       if (item.product && typeof item.product === "object" && item.product.name) {
         row.name = item.product.name;
       }
       row.refund = roundMoney(row.refund + refund);
       row.units += qty;
+      row.mfgLoss = roundMoney(row.mfgLoss + (Number(item.mfgLossAmount) || 0));
       row.family = family;
       byProduct[pid] = row;
       if (family === "drum") {
@@ -858,6 +912,7 @@ module.exports = {
   remove,
   partyContext,
   summarizePeriod,
+  listPeriodLines,
   avgMaterialRate,
   repairLegacyBuiltyBoundClaims,
 };

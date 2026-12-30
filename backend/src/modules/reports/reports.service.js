@@ -2540,14 +2540,17 @@ async function loadPayablesLedgerData() {
       .sort({ purchaseDate: 1, createdAt: 1 })
       .lean(),
     LedgerEntry.find({ type: { $in: ["payment", "adjustment"] } })
-      .select("supplier type amount signedAmount entryDate")
+      .select("supplier type amount signedAmount entryDate notes")
       .lean(),
     Supplier.find({}).select("name phone").lean(),
   ]);
   const supplierNameById = new Map(
     suppliers.map((s) => [String(s._id), s.name || "—"]),
   );
-  return { purchases, ledger, supplierNameById };
+  const supplierPhoneById = new Map(
+    suppliers.map((s) => [String(s._id), s.phone || ""]),
+  );
+  return { purchases, ledger, supplierNameById, supplierPhoneById };
 }
 
 /** Outstanding payable per supplier as of a day (payments after that day ignored). */
@@ -2629,51 +2632,76 @@ function buildSupplierBalancesAsOf(data, asOfIso) {
 }
 
 async function getPayablesReport({ dateFrom, dateTo } = {}) {
-  const supplierIds = await Purchase.distinct("supplier");
-  for (const id of supplierIds) {
-    await ledgerService.syncSupplierPurchaseBalances(id);
-  }
-
-  const match = {
-    balance: { $gt: 0 },
-    ...dateRangeFilter("purchaseDate", dateFrom, dateTo),
+  // Worked out in memory from the ledger. This used to rewrite purchase balances
+  // on every view, and left previous pending out of what is owed.
+  const data = await loadPayablesLedgerData();
+  const bySupplierId = new Map();
+  const bucket = (id) => {
+    const key = String(id?._id || id || "");
+    if (!bySupplierId.has(key)) bySupplierId.set(key, { rows: [], credits: [] });
+    return bySupplierId.get(key);
   };
+  const supplierFields = (id) => ({
+    partyId: id,
+    partyName: data.supplierNameById.get(id) || "—",
+    partyPhone: data.supplierPhoneById.get(id) || "",
+    href: id ? `/dashboard/suppliers/${id}` : "/dashboard/suppliers",
+  });
 
-  const purchases = await Purchase.find(match)
-    .populate("supplier", "name nameUr phone")
-    .sort({ purchaseDate: -1, balance: -1 })
-    .lean();
-
-  const records = purchases.map((p) => {
-    const supplier =
-      p.supplier && typeof p.supplier === "object"
-        ? {
-            id: String(p.supplier._id),
-            name: p.supplier.name || "—",
-            phone: p.supplier.phone || "",
-          }
-        : { id: String(p.supplier || ""), name: "—", phone: "" };
-    const payable = roundMoney(
-      (p.totalAmount || 0) + (p.freightAmount || 0) - (p.discountAmount || 0),
-    );
-    return {
+  for (const p of data.purchases) {
+    bucket(p.supplier).rows.push({
       id: String(p._id),
       type: "purchase",
+      kind: "invoice",
       date: p.purchaseDate,
       reference: p.invoiceNo || "—",
-      partyId: supplier.id,
-      partyName: supplier.name,
-      partyPhone: supplier.phone,
       materialType: p.materialType || "scrap",
       discountAmount: roundMoney(p.discountAmount || 0),
-      totalAmount: payable,
-      amountPaid: roundMoney(p.amountPaid),
-      balance: roundMoney(p.balance),
-      href: supplier.id
-        ? `/dashboard/suppliers/${supplier.id}`
-        : "/dashboard/suppliers",
-    };
-  });
+      amount: roundMoney(
+        (p.totalAmount || 0) + (p.freightAmount || 0) - (p.discountAmount || 0),
+      ),
+    });
+  }
+  for (const e of data.ledger) {
+    const signed = e.type === "payment" ? -(e.amount || 0) : e.signedAmount || 0;
+    if (signed < 0) {
+      bucket(e.supplier).credits.push({
+        id: String(e._id),
+        date: e.entryDate,
+        amount: -signed,
+      });
+    } else if (signed > 0) {
+      bucket(e.supplier).rows.push({
+        id: String(e._id),
+        type: "previous_pending",
+        kind: "adjustment",
+        date: e.entryDate,
+        reference: e.notes?.trim() || "Previous pending",
+        materialType: "",
+        discountAmount: 0,
+        amount: roundMoney(signed),
+      });
+    }
+  }
+
+  const records = [];
+  for (const [supplierId, { rows, credits }] of bySupplierId) {
+    const allocated = new Map(
+      allocateThisMonthFirst(rows, credits).map((c) => [c.id, c]),
+    );
+    for (const { kind, amount, ...row } of rows) {
+      const { paid, remaining } = allocated.get(row.id);
+      if (remaining <= 0.005 || !inDateRange(row.date, dateFrom, dateTo)) continue;
+      records.push({
+        ...row,
+        ...supplierFields(supplierId),
+        totalAmount: amount,
+        amountPaid: paid,
+        balance: remaining,
+      });
+    }
+  }
+  records.sort((a, b) => new Date(b.date) - new Date(a.date) || b.balance - a.balance);
 
   const bySupplierMap = new Map();
   for (const r of records) {
@@ -3547,7 +3575,7 @@ async function exportPayables(query, format, res) {
     fmtDate(r.date),
     r.reference,
     r.partyName,
-    r.materialType || "scrap",
+    r.type === "previous_pending" ? "—" : r.materialType || "scrap",
     money(r.discountAmount || 0),
     money(r.totalAmount),
     money(r.amountPaid),
@@ -3874,6 +3902,9 @@ async function getNetValueReport({ date } = {}) {
     throw httpError("Date is invalid", 400);
   }
   const CustomerInstrument = require("../customers/customer-instrument.model");
+  const creditedCheques = await CustomerLedgerEntry.distinct("instrument", {
+    instrument: { $ne: null },
+  });
 
   const [
     receivablesData,
@@ -3892,6 +3923,7 @@ async function getNetValueReport({ date } = {}) {
     avgPurchaseRate("daig", asOf),
     CustomerInstrument.find({
       status: "transferred",
+      _id: { $nin: creditedCheques },
       ...dateRangeFilter("transfer.transferDate", null, asOf),
     })
       .select("customer amount")
@@ -3941,8 +3973,8 @@ async function getNetValueReport({ date } = {}) {
   const parties = receivables.rows;
   const suppliers = payables.rows;
 
-  // A cheque passed to a supplier already lowers what we owe them, but the
-  // party's ledger still shows it as unpaid. Take it off, or it counts twice.
+  // Older cheques passed to suppliers have no credit on the party's ledger, so it
+  // still shows them as unpaid. Take those off, or they count twice.
   const passedByParty = new Map();
   for (const c of passedCheques) {
     const id = String(c.customer);

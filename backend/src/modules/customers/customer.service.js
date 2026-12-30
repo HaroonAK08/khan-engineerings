@@ -6,6 +6,7 @@ const CustomerInstrument = require("./customer-instrument.model");
 const LedgerEntry = require("../ledger/ledger.model");
 const Builty = require("../builty/builty.model");
 const PartyGroup = require("../party-groups/party-group.model");
+const { addChequeCredit, removeChequeCredit } = require("./cheque-credit");
 const {
   dayRange,
   wantsConfirmDuplicate,
@@ -289,6 +290,9 @@ async function updateLedgerEntry(customerId, entryId, data) {
   if (entry.type === "invoice") {
     throw httpError("Edit this builty from builty history", 400);
   }
+  if (entry.instrument) {
+    throw httpError("This credit comes from a transferred cheque. Change it from the supplier's ledger", 400);
+  }
 
   if (data.amount !== undefined) {
     const n = Number(data.amount);
@@ -344,6 +348,9 @@ async function removeLedgerEntry(customerId, entryId) {
   if (!entry) throw httpError("Ledger entry not found", 404);
   if (entry.type === "invoice") {
     throw httpError("Delete this builty from builty history", 400);
+  }
+  if (entry.instrument) {
+    throw httpError("This credit comes from a transferred cheque. Delete the supplier payment or mark the cheque bounced", 400);
   }
 
   if (entry.type === "payment" && entry.payment) {
@@ -405,8 +412,20 @@ async function remove(id) {
   if (builtyCount > 0) {
     throw httpError("Cannot delete party with builties. Deactivate instead.", 409);
   }
-  await CustomerLedgerEntry.deleteMany({ customer: id });
-  await CustomerInstrument.deleteMany({ customer: id });
+  // Deleting the party used to leave its payments behind, still counted as cash.
+  const Claim = require("../claims/claim.model");
+  const history = await Promise.all([
+    CustomerPayment.exists({ customer: id }),
+    CustomerLedgerEntry.exists({ customer: id }),
+    CustomerInstrument.exists({ customer: id }),
+    Claim.exists({ customer: id }),
+  ]);
+  if (history.some(Boolean)) {
+    throw httpError(
+      "Cannot delete party with payments, ledger entries, cheques or claims. Deactivate instead.",
+      409
+    );
+  }
   await customer.deleteOne();
   return { ok: true };
 }
@@ -608,7 +627,15 @@ async function transferInstrument(customerId, instrumentId, data = {}) {
   };
   try {
     await row.save();
+    const supplier = await require("../suppliers/supplier.service").getById(data.supplierId);
+    await addChequeCredit(row, { supplierName: supplier.name, date: transferDate });
   } catch (err) {
+    // Both accounts move together or not at all.
+    await removeChequeCredit(row._id);
+    await CustomerInstrument.updateOne(
+      { _id: row._id },
+      { $set: { status: "pending" }, $unset: { transfer: "" } }
+    );
     await LedgerEntry.deleteOne({ _id: result.entry._id });
     await ledgerService.syncSupplierPurchaseBalances(data.supplierId);
     throw err;
@@ -619,8 +646,8 @@ async function transferInstrument(customerId, instrumentId, data = {}) {
 
 /**
  * The bank refused a cheque already passed to a supplier. Removes the supplier
- * payment it created and marks the cheque bounced, so it no longer counts as
- * money paid to that supplier. The cheque stays bounced — it is not back in hand.
+ * payment and the party credit it created and marks the cheque bounced, so we owe
+ * the supplier and the party owes us again. The cheque stays bounced — it is not back in hand.
  */
 async function bounceInstrument(customerId, instrumentId, data = {}) {
   const row = await CustomerInstrument.findOne({ _id: instrumentId, customer: customerId });
@@ -640,6 +667,7 @@ async function bounceInstrument(customerId, instrumentId, data = {}) {
   const entry = await LedgerEntry.findOne({ _id: ledgerEntryId, supplier: supplierId });
   if (entry) await entry.deleteOne();
   await ledgerService.syncSupplierPurchaseBalances(supplierId);
+  await removeChequeCredit(row._id);
 
   row.status = "bounced";
   row.transfer.bouncedDate = parseDate(data.bouncedDate || new Date(), "Bounced date");
