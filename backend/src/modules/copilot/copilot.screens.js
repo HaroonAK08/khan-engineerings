@@ -31,6 +31,8 @@ const SCREENS = [
   { id: "production_costs", href: "/dashboard/production/costs", label: "Production costs" },
   { id: "production_reports", href: "/dashboard/production/reports", label: "Production reports" },
 
+  { id: "warnings", href: "/dashboard/warnings", label: "Warnings — entries that may be wrong" },
+
   { id: "expenses", href: "/dashboard/expenses", label: "Expenses" },
   { id: "salaries", href: "/dashboard/expenses/salaries", label: "Salaries" },
   { id: "electricity", href: "/dashboard/expenses/electricity", label: "Electricity" },

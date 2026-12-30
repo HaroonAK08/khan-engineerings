@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { History, Loader2, Pencil, Plus } from "lucide-react";
 import { InventorySubnav } from "@/components/layout/inventory-subnav";
@@ -267,6 +268,25 @@ export default function FinishedGoodsPage() {
     setNotes("");
     setDialogMode("edit");
   }
+
+  // Opened from Warnings: show today's stock for one product, whatever the date filter.
+  const router = useRouter();
+  const editParam = useSearchParams().get("edit");
+  useEffect(() => {
+    if (!editParam || !newWarehouseId) return;
+    let cancelled = false;
+    getFinishedStock({ warehouse: newWarehouseId })
+      .then((stock) => {
+        if (cancelled) return;
+        const item = stock.items.find((i) => i.productId === editParam);
+        if (item) openEdit(item);
+        router.replace("/dashboard/inventory/finished");
+      })
+      .catch((err) => toast.error(apiError(err, t("finished.loadFailed"))));
+    return () => {
+      cancelled = true;
+    };
+  }, [editParam, newWarehouseId, router, t]);
 
   function closeDialog(open: boolean) {
     if (!open) {

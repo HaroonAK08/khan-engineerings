@@ -787,10 +787,10 @@ async function recordBuiltyPayment(id, data) {
 }
 
 /** Undo a builty: puts the goods back in stock and clears its ledger. */
-async function removeBuilty(id) {
+async function removeBuilty(id, { allowPaid = false } = {}) {
   const builty = await Builty.findById(id);
   if (!builty) throw httpError("Builty not found", 404);
-  if ((builty.amountPaid || 0) > 0 || builty.paymentStatus === "paid") {
+  if (!allowPaid && ((builty.amountPaid || 0) > 0 || builty.paymentStatus === "paid")) {
     throw httpError("Cannot delete a paid builty.", 409);
   }
 

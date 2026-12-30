@@ -275,6 +275,12 @@ export const NAV_ITEMS: NavItem[] = [
     ready: true,
   },
   {
+    labelKey: "nav.warnings",
+    href: "/dashboard/warnings",
+    icon: AlertTriangle,
+    ready: true,
+  },
+  {
     labelKey: "nav.history",
     href: "/dashboard/history",
     icon: History,

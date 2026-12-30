@@ -100,6 +100,7 @@ app.use("/api/claims", claimRoutes);
 app.use("/api/finance", financeRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/reports", reportsRoutes);
+app.use("/api/warnings", require("./modules/warnings/warnings.routes"));
 
 app.use(notFound);
 app.use(errorHandler);
