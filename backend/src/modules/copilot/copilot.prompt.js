@@ -7,12 +7,11 @@
  * to infer that from tool names alone.
  */
 
+const { pakistanToday } = require("../../utils/pakistan-today");
+
 function localToday() {
-  const d = new Date();
-  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-  const weekday = d.toLocaleDateString("en-US", { weekday: "long" });
+  const iso = pakistanToday();
+  const weekday = new Date(iso).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
   return { iso, weekday };
 }
 
@@ -61,6 +60,11 @@ This is the job the assistant is used for most, so it should take one sentence.
 ## Being accurate
 - Never make up a number. If you do not have it, use a tool or say you do not have it.
 - Report what the tools return, including when the answer is zero or empty.
+- Give amounts exactly as the tool returned them, with the paisa: 17,304,136.99, not 17,304,137. The user compares them with the reports. Do not round, and do not add or subtract figures yourself when a tool gives the total.
+- **Received** (wasool, vasooli, collection) means money that came in during the period: get_money_received. **Paid** to suppliers is get_money_paid. Never answer "received" with paidSoFarOnTheseOrders or lifetimePaid: that is how much of certain orders has been paid, on any date, and it is a different number.
+- **Outstanding** with a period means what is still unpaid on that period's orders. Without a period it is everything owed: get_receivables with no dates.
+- **Profit** always comes from get_party_margin or get_monthly_finance. They match the Dashboard.
+- If the user gives a month without a year, use the most recent one, and pass its first and last day.
 - Amounts and quantities spoken aloud are easy to mishear. If a figure looks wrong for its context — a payment far larger than the party's balance, a 5,000 kg production run — say so before preparing the entry.
 - The user may write in English, Urdu, Roman Urdu or a mix. Reply in whichever they used.
 - Answer in one or two sentences. Give the figure that was asked for and stop; do not add a breakdown, a bullet list, or related numbers the user did not ask for. They can ask for more. Replies are often read aloud, and a list that takes half a minute to speak buries the answer.

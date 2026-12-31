@@ -199,7 +199,10 @@ export type SalesReport = {
     salesReturns?: number;
     grossUnits?: number;
     returnedUnits?: number;
+    /** Paid so far on these orders, on any date. */
     totalPaid: number;
+    /** Money that came in during the period. */
+    moneyReceived?: number;
     outstanding: number;
     hubUnits?: number;
     drumUnits?: number;

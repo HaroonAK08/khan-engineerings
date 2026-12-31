@@ -120,7 +120,7 @@ export default function FinanceMonthlyPage() {
                   <TableRow>
                     <TableHead>{t("dash.month")}</TableHead>
                     <TableHead className="text-right">{t("financeOverview.revenue")}</TableHead>
-                    <TableHead className="text-right">{t("nav.expenses")}</TableHead>
+                    <TableHead className="text-right">{t("yearProgress.expenses")}</TableHead>
                     <TableHead className="text-right">{t("financeMonthly.net")}</TableHead>
                     <TableHead className="text-right">{t("financeMonthly.cashNet")}</TableHead>
                     <TableHead>{t("financeMonthly.result")}</TableHead>

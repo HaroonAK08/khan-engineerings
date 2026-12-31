@@ -436,8 +436,8 @@ async function listInstruments(customerId) {
 }
 
 async function listDueInstruments() {
-  const now = new Date();
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const { pakistanToday } = require("../../utils/pakistan-today");
+  const end = new Date(`${pakistanToday()}T23:59:59.999Z`);
   return CustomerInstrument.find({
     status: "pending",
     dueDate: { $lte: end },

@@ -893,7 +893,12 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
 
   const outstandingMatch = { ...match, balance: { $gt: 0 } };
 
-  const [allBuilties, outstanding, byCustomer, totals, unitTotals, byProductRows] =
+  // Money that came in during the period, whichever order it was for. Same as the Received report.
+  const receivedMatch = {};
+  if (match.customer) receivedMatch.customer = match.customer;
+  if (match.builtyDate) receivedMatch.paymentDate = match.builtyDate;
+
+  const [allBuilties, outstanding, byCustomer, totals, unitTotals, byProductRows, receivedRows] =
     await Promise.all([
     Builty.find(match)
       .populate("customer", "name phone group")
@@ -1015,6 +1020,10 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
         },
       },
       { $sort: { revenue: -1, name: 1 } },
+    ]),
+    CustomerPayment.aggregate([
+      { $match: receivedMatch },
+      { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
     ]),
   ]);
 
@@ -1156,7 +1165,10 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
           (claimsPeriod.drumRefund || 0) +
           (claimsPeriod.otherRefund || 0)
       ),
+      /** Paid so far on this period's orders, on any date. Not the money received in it. */
       totalPaid: roundMoney(t.totalPaid || 0),
+      moneyReceived: roundMoney(receivedRows[0]?.total || 0),
+      moneyReceivedCount: receivedRows[0]?.count || 0,
       outstanding: roundMoney(t.outstanding || 0),
       hubUnits: Number(units.hubUnits || 0) - claimsPeriod.hubUnits,
       drumUnits: Number(units.drumUnits || 0) - claimsPeriod.drumUnits,
@@ -1210,6 +1222,8 @@ function emptySalesReport(dateFrom, dateTo, groupMeta, partyMeta) {
       orderCount: 0,
       totalSales: 0,
       totalPaid: 0,
+      moneyReceived: 0,
+      moneyReceivedCount: 0,
       outstanding: 0,
       grossSales: 0,
       salesReturns: 0,

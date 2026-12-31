@@ -48,7 +48,8 @@ async function getCashBalance() {
     sumAmount(FinanceEntry, { type: "income" }, "amount"),
     sumAmount(LedgerEntry, { type: "payment", method: { $ne: "cheque" } }, "amount"),
     sumAmount(BatchExpense, {}, "amount"),
-    sumAmount(FinanceEntry, { type: "expense" }, "amount"),
+    // Loss on reworked claims is recorded there too, but no cash left.
+    sumAmount(FinanceEntry, { type: "expense", category: { $ne: "claim_rework" } }, "amount"),
   ]);
   return roundMoney(
     paymentsIn.total + incomeIn.total - supplierOut.total - mfgOut.total - otherOut.total
@@ -209,6 +210,7 @@ async function getDashboard() {
     salesMonthOverview,
     cashBalance,
     salesReport,
+    receivables,
     inventoryOverview,
     alerts,
     productionToday,
@@ -229,6 +231,7 @@ async function getDashboard() {
     financeService.getOverview({ dateFrom: monthFrom, dateTo: monthTo }),
     getCashBalance(),
     builtyService.getSalesReport({ dateFrom: monthFrom, dateTo: monthTo }),
+    require("../reports/reports.service").getReceivablesReport({}),
     inventoryService.getOverview(),
     inventoryService.getAlerts(),
     productionService.getReport({ dateFrom: todayFrom, dateTo: todayTo }),
@@ -260,7 +263,8 @@ async function getDashboard() {
       marginPct: salesMonthOverview.profitAndLoss.marginPct,
       cashBalance,
       cashFlowMonth: salesMonthOverview.cashFlow.net,
-      outstandingPayments: salesReport.totals.outstanding,
+      // Everything parties owe, as on the receivables page this card opens.
+      outstandingPayments: receivables.totals.totalReceivable,
       rawMaterialKg: inventoryOverview.raw?.availableKg ?? inventoryOverview.raw?.totalKg ?? 0,
       finishedGoodsUnits: inventoryOverview.finished?.totalUnits ?? 0,
       finishedHubUnits: inventoryOverview.finished?.hubUnits ?? 0,

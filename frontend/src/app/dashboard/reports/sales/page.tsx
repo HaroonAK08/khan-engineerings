@@ -375,8 +375,9 @@ export default function SalesReportsHubPage() {
                     { label: t("salesReportsHub.hubUnits"), value: String(Math.round(tt.hubUnits ?? 0)) },
                     { label: t("salesReportsHub.drumUnits"), value: String(Math.round(tt.drumUnits ?? 0)) },
                     { label: t("salesReportsHub.totalUnits"), value: String(mainUnits) },
+                    { label: t("salesReports.moneyReceived"), value: formatMoney(tt.moneyReceived ?? 0) },
                     { label: t("salesReports.collected"), value: formatMoney(tt.totalPaid) },
-                    { label: t("dash.outstanding"), value: formatMoney(tt.outstanding) },
+                    { label: t("salesReports.unpaid"), value: formatMoney(tt.outstanding) },
                   ])}
                 </div>
                 {otherUnits !== 0 || otherSales !== 0 ? (

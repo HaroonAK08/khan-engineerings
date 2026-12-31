@@ -19,17 +19,13 @@ const Salesman = require("../salesmen/salesman.model");
 const Supplier = require("../suppliers/supplier.model");
 const Worker = require("../workers/worker.model");
 const WarningHidden = require("./warning-hidden.model");
+const { pakistanToday } = require("../../utils/pakistan-today");
 const { findWarnings } = require("./find-warnings");
 
 function httpError(message, statusCode) {
   const err = new Error(message);
   err.statusCode = statusCode;
   return err;
-}
-
-/** Business dates are Pakistan days, but the server runs in UTC. */
-function todayInPakistan() {
-  return new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10);
 }
 
 const load = (Model, fields, filter = {}) => Model.find(filter).select(fields).lean();
@@ -76,7 +72,7 @@ async function getWarnings() {
         isOldStock: Boolean(oldWarehouse) && String(r.warehouseId) === String(oldWarehouse._id),
       })),
     },
-    todayInPakistan()
+    pakistanToday()
   );
 }
 

@@ -190,6 +190,21 @@ async function sumPurchasesNet(match) {
   return { total: roundMoney(row?.total || 0), count: row?.count || 0 };
 }
 
+/**
+ * Loss on reworked claims is logged as a finance entry, but no cash leaves and
+ * the cost of goods sold already includes it.
+ */
+const REWORK_LOSS = "claim_rework";
+
+/**
+ * The one net profit figure, the same as the Dashboard: sales minus the cost of
+ * the goods sold (not the metal bought), plus other income, minus other expenses.
+ */
+async function netProfitFor(query, otherIncome, otherExpense) {
+  const { totals } = await getPartySalesMargin(query);
+  return roundMoney((totals?.profit || 0) + otherIncome - otherExpense);
+}
+
 async function getOverview(query = {}) {
   const { from, to } = periodBounds(query);
   const settingsService = require("../settings/settings.service");
@@ -212,6 +227,7 @@ async function getOverview(query = {}) {
     manualExpense,
     materialEstimate,
     claimsPeriod,
+    expensesPaid,
   ] = await Promise.all([
     sumField(CustomerPayment, dateMatch("paymentDate", from, to), "amount"),
     sumField(Builty, dateMatch("builtyDate", from, to), "totalAmount"),
@@ -223,9 +239,15 @@ async function getOverview(query = {}) {
     sumPurchasesNet(dateMatch("purchaseDate", from, to)),
     sumField(BatchExpense, expenseMatch, "amount"),
     sumField(FinanceEntry, { ...dateMatch("entryDate", from, to), type: "income" }, "amount"),
-    sumField(FinanceEntry, { ...dateMatch("entryDate", from, to), type: "expense" }, "amount"),
+    sumField(
+      FinanceEntry,
+      { ...dateMatch("entryDate", from, to), type: "expense", category: { $ne: REWORK_LOSS } },
+      "amount"
+    ),
     estimateMaterialCost(from, to),
     claimService.summarizePeriod(from, to),
+    // Cash goes by the day it was paid, not by the custom salary month.
+    sumField(BatchExpense, dateMatch("expenseDate", from, to), "amount"),
   ]);
 
   const salesReturns = roundMoney(claimsPeriod.totalRefund || 0);
@@ -251,7 +273,7 @@ async function getOverview(query = {}) {
     materialEstimate: materialEstimate.total,
     otherExpenses: manualExpense.total,
     cashOut: roundMoney(
-      supplierPaymentsCash.total + manufacturingOps.total + manualExpense.total
+      supplierPaymentsCash.total + expensesPaid.total + manualExpense.total
     ),
     totalAccrual: roundMoney(
       purchasesAccrual.total +
@@ -261,12 +283,10 @@ async function getOverview(query = {}) {
     ),
   };
 
-  // Avoid double-counting material: use purchases for accrual COGS primary;
-  // manufacturing ops separate; materialEstimate shown as insight not added twice
-  const cogs = roundMoney(purchasesAccrual.total + manufacturingOps.total);
   const operatingOther = manualExpense.total;
-  const totalExpense = roundMoney(cogs + operatingOther);
-  const profit = roundMoney(income.revenue - totalExpense);
+  const profit = await netProfitFor(query, manualIncome.total, operatingOther);
+  const totalExpense = roundMoney(income.revenue - profit);
+  const cogs = roundMoney(totalExpense - operatingOther);
   const cashFlow = roundMoney(income.cashIn - expenses.cashOut);
   const marginPct =
     income.revenue > 0 ? roundMoney((profit / income.revenue) * 100) : null;
@@ -276,7 +296,7 @@ async function getOverview(query = {}) {
     income,
     expenses: {
       ...expenses,
-      // clarifying: P&L expense total excludes materialEstimate (already reflected via purchases)
+      /** Cost of the goods sold plus other expenses: revenue minus net profit. */
       pnlExpenseTotal: totalExpense,
     },
     profitAndLoss: {
@@ -340,11 +360,29 @@ async function getMonthly(query = {}) {
     from: new Date(start.getFullYear(), start.getMonth() + i, 1),
     to: new Date(start.getFullYear(), start.getMonth() + i + 1, 0, 23, 59, 59, 999),
   }));
-  const overviews = await mapWithConcurrency(windows, SEGMENT_CONCURRENCY, (w) =>
-    getOverview({
-      dateFrom: w.from.toISOString().slice(0, 10),
-      dateTo: w.to.toISOString().slice(0, 10),
-    })
+  // Nothing to work out for months before the first record.
+  const firsts = await Promise.all([
+    Builty.findOne().sort({ builtyDate: 1 }).select("builtyDate").lean(),
+    ProductionBatch.findOne().sort({ productionDate: 1 }).select("productionDate").lean(),
+    BatchExpense.findOne().sort({ expenseDate: 1 }).select("expenseDate").lean(),
+    CustomerPayment.findOne().sort({ paymentDate: 1 }).select("paymentDate").lean(),
+    LedgerEntry.findOne().sort({ entryDate: 1 }).select("entryDate").lean(),
+    FinanceEntry.findOne().sort({ entryDate: 1 }).select("entryDate").lean(),
+  ]);
+  const firstDate = Math.min(
+    ...firsts.filter(Boolean).map((d) =>
+      Number(d.builtyDate || d.productionDate || d.expenseDate || d.paymentDate || d.entryDate)
+    )
+  );
+  const emptyMonth = {
+    profitAndLoss: { revenue: 0, netProfit: 0, isProfit: true },
+    expenses: { pnlExpenseTotal: 0 },
+    cashFlow: { cashIn: 0, cashOut: 0, net: 0 },
+  };
+  const overviews = await mapWithConcurrency(windows, SEGMENT_CONCURRENCY, async (w) =>
+    Number(w.to) < firstDate
+      ? emptyMonth
+      : getOverview({ dateFrom: toDateInput(w.from), dateTo: toDateInput(w.to) })
   );
 
   const series = [];
@@ -557,7 +595,13 @@ async function getYearProgress(query = {}) {
       },
     ]),
     FinanceEntry.aggregate([
-      { $match: { ...dateMatch("entryDate", from, to), type: "expense" } },
+      {
+        $match: {
+          ...dateMatch("entryDate", from, to),
+          type: "expense",
+          category: { $ne: REWORK_LOSS },
+        },
+      },
       {
         $group: {
           _id: { y: { $year: "$entryDate" }, m: { $month: "$entryDate" } },
@@ -586,6 +630,25 @@ async function getYearProgress(query = {}) {
   const manualExpenseMap = mapMonthAgg(manualExpenseRows);
   const claimMap = mapMonthAgg(claimRows);
 
+  // Empty months are skipped: working out profit is the slow part.
+  const activeKeys = [
+    ...new Set(
+      [salesMap, productionMap, mfgMap, manualIncomeMap, manualExpenseMap, claimMap].flatMap((m) => [
+        ...m.keys(),
+      ])
+    ),
+  ];
+  const profits = await mapWithConcurrency(activeKeys, SEGMENT_CONCURRENCY, (key) => {
+    const [y, m] = key.split("-").map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return netProfitFor(
+      { dateFrom: `${key}-01`, dateTo: `${key}-${lastDay}` },
+      manualIncomeMap.get(key)?.total || 0,
+      manualExpenseMap.get(key)?.total || 0
+    );
+  });
+  const profitMap = new Map(activeKeys.map((key, i) => [key, profits[i]]));
+
   const months = [];
   const totals = emptyYearProgressMonth(year, 0);
   delete totals.month;
@@ -607,8 +670,8 @@ async function getYearProgress(query = {}) {
     const claimRefund = roundMoney(claimMap.get(key)?.refund || 0);
     const salesTotal = roundMoney((sales?.sales || 0) - claimRefund + manualIncome);
     const purchaseSpend = roundMoney(purchase?.purchaseSpend || 0);
-    const expenses = roundMoney(purchaseSpend + mfgOps + manualExpense);
-    const netProfit = roundMoney(salesTotal - expenses);
+    const netProfit = profitMap.get(key) || 0;
+    const expenses = roundMoney(salesTotal - netProfit);
     const cashIn = roundMoney(customerPay + manualIncome);
     const cashOut = roundMoney(supplierPay + mfgOps + manualExpense);
     const cashNet = roundMoney(cashIn - cashOut);

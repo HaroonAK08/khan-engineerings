@@ -509,8 +509,9 @@ async function exportSales(query, format, res) {
     "Hub sales (net)": money(report.totals.hubSales),
     "Drum sales (net)": money(report.totals.drumSales),
     "Other sales (net)": money(report.totals.otherSales ?? 0),
-    "Total paid": money(report.totals.totalPaid),
-    Outstanding: money(report.totals.outstanding),
+    "Money received in period": money(report.totals.moneyReceived),
+    "Paid so far on these orders": money(report.totals.totalPaid),
+    "Still unpaid on these orders": money(report.totals.outstanding),
     "Hub units (net)": report.totals.hubUnits ?? 0,
     "Drum units (net)": report.totals.drumUnits ?? 0,
     "Other units (net)": report.totals.otherUnits ?? 0,
@@ -631,8 +632,9 @@ async function exportSales(query, format, res) {
           ["Hub sales (net)", money(report.totals.hubSales)],
           ["Drum sales (net)", money(report.totals.drumSales)],
           ["Other sales (net)", money(report.totals.otherSales ?? 0)],
-          ["Total paid", money(report.totals.totalPaid)],
-          ["Outstanding", money(report.totals.outstanding)],
+          ["Money received in period", money(report.totals.moneyReceived)],
+          ["Paid so far on these orders", money(report.totals.totalPaid)],
+          ["Still unpaid on these orders", money(report.totals.outstanding)],
           ["Hub units (net)", report.totals.hubUnits ?? 0],
           ["Drum units (net)", report.totals.drumUnits ?? 0],
           ["Other units (net)", report.totals.otherUnits ?? 0],
@@ -1773,7 +1775,8 @@ async function getCashBalanceAsOf(asOfIso) {
       sumAmountAsOf(BatchExpense, { expenseDate: { $lte: end } }, "amount"),
       sumAmountAsOf(
         FinanceEntry,
-        { type: "expense", entryDate: { $lte: end } },
+        // A reworked claim's loss is logged here too, but no cash left.
+        { type: "expense", category: { $ne: "claim_rework" }, entryDate: { $lte: end } },
         "amount",
       ),
     ]);

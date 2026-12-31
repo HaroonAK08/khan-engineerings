@@ -27,6 +27,7 @@ const partyGroupService = require("../party-groups/party-group.service");
 const financeService = require("../finance/finance.service");
 const Builty = require("../builty/builty.model");
 const ProductionBatch = require("../production/production.model");
+const Warehouse = require("../inventory/warehouse.model");
 const ProductModel = require("../products/product.model");
 const partyPriceService = require("../party-prices/party-product-price.service");
 const { SCREEN_IDS, RECORD_PAGES, RECORD_TYPES, findScreen, screenList } = require("./copilot.screens");
@@ -232,7 +233,7 @@ const readTools = [
     name: "get_finished_stock",
     kind: "read",
     description:
-      "Finished goods on hand, in pieces. Returns totals by family (hub/drum) and the biggest lines. Pass productName to ask about one product.",
+      "Finished goods on hand, in pieces, matching the Finished goods screen. Old inventory is kept apart, as it is in the app. Returns totals by family and the biggest lines. Pass productName to ask about one product.",
     input_schema: {
       type: "object",
       properties: {
@@ -243,7 +244,12 @@ const readTools = [
       const stock = await inventoryService.getFinishedStock(
         productName ? { q: productName } : {}
       );
-      const items = [...stock.items]
+      const old = await Warehouse.findOne({ code: "OLD" }).select("_id").lean();
+      const isOld = (i) => Boolean(old) && String(i.warehouseId) === String(old._id);
+      const current = stock.items.filter((i) => !isOld(i));
+      const pieces = (rows, family) =>
+        kg(rows.reduce((s, i) => s + (!family || i.family === family ? i.quantity : 0), 0));
+      const items = [...current]
         .sort((a, b) => b.quantity - a.quantity)
         .slice(0, ROWS)
         .map((i) => ({
@@ -253,13 +259,15 @@ const readTools = [
           isLow: Boolean(i.isLow),
         }));
       return {
-        totalPieces: stock.totalUnits,
-        hubPieces: stock.hubUnits,
-        drumPieces: stock.drumUnits,
-        skuCount: stock.skuCount,
-        saleValue: money(stock.values?.finishedSale),
+        totalPieces: pieces(current),
+        hubPieces: pieces(current, "hub"),
+        drumPieces: pieces(current, "drum"),
+        otherPieces: pieces(current, "other"),
+        oldInventoryPieces: pieces(stock.items.filter(isOld)),
+        skuCount: current.length,
+        saleValue: money(current.reduce((s, i) => s + (i.saleValue || 0), 0)),
         items,
-        truncated: stock.items.length > items.length ? stock.items.length : undefined,
+        truncated: current.length > items.length ? current.length : undefined,
       };
     },
   },
@@ -366,7 +374,7 @@ const readTools = [
     name: "get_sales_summary",
     kind: "read",
     description:
-      "Sales totals for a period — builty count, total billed, collected and outstanding, with top parties.",
+      "Sales totals for a period — builty count, net sales after returns, and money received in the period, with top parties. moneyReceivedInPeriod is the answer to 'how much did we receive'. paidSoFarOnTheseOrders is a different figure: how much of these orders has been paid, on any date.",
     input_schema: {
       type: "object",
       properties: { ...DATE_RANGE_PROPS, partyName: { type: "string" } },
@@ -383,16 +391,76 @@ const readTools = [
       return {
         period: report.period,
         builtyCount: t.orderCount,
-        totalSales: money(t.totalSales),
-        totalPaid: money(t.totalPaid),
-        outstanding: money(t.outstanding),
+        netSales: money(t.totalSales),
+        salesBeforeReturns: money(t.grossSales),
+        returns: money(t.salesReturns),
+        moneyReceivedInPeriod: money(t.moneyReceived),
+        paidSoFarOnTheseOrders: money(t.totalPaid),
+        stillUnpaidOnTheseOrders: money(t.outstanding),
         hubUnits: t.hubUnits,
         drumUnits: t.drumUnits,
         topParties: (report.topCustomers || []).slice(0, ROWS).map((p) => ({
           party: p.name,
-          sales: money(p.totalSales),
-          outstanding: money(p.outstanding),
+          salesBeforeReturns: money(p.totalSales),
+          stillUnpaidOnTheseOrders: money(p.outstanding),
         })),
+      };
+    },
+  },
+
+  {
+    name: "get_money_received",
+    kind: "read",
+    description:
+      "Money received from parties in a period, by the date it came in — the same as the Received report. Use for 'October mein kitna paisa aaya', 'total received', 'collection', 'what did X pay us this month'.",
+    input_schema: {
+      type: "object",
+      properties: { ...DATE_RANGE_PROPS, partyName: { type: "string" } },
+    },
+    async run({ dateFrom, dateTo, partyName }) {
+      let customerId;
+      if (partyName) {
+        const found = await need("party", partyName);
+        if (found.error) return found.error;
+        customerId = found.id;
+      }
+      const report = await reportsService.getReceivedReport({ dateFrom, dateTo, customerId });
+      return {
+        period: report.period,
+        totalReceived: money(report.totals.totalReceived),
+        paymentCount: report.records.length,
+        partyCount: report.byParty.length,
+        topParties: report.byParty
+          .slice(0, ROWS)
+          .map((p) => ({ party: p.name, received: money(p.amount) })),
+      };
+    },
+  },
+
+  {
+    name: "get_money_paid",
+    kind: "read",
+    description:
+      "Money paid to suppliers in a period, by payment date — the same as the Paid report. Includes party cheques passed on to suppliers. Salaries and other factory expenses are not in it: use get_expense_summary for those.",
+    input_schema: {
+      type: "object",
+      properties: { ...DATE_RANGE_PROPS, supplierName: { type: "string" } },
+    },
+    async run({ dateFrom, dateTo, supplierName }) {
+      let supplierId;
+      if (supplierName) {
+        const found = await need("supplier", supplierName);
+        if (found.error) return found.error;
+        supplierId = found.id;
+      }
+      const report = await reportsService.getPaidReport({ dateFrom, dateTo, supplierId });
+      return {
+        period: report.period,
+        totalPaid: money(report.totals.totalPaid),
+        paymentCount: report.records.length,
+        suppliers: report.bySupplier
+          .slice(0, ROWS)
+          .map((s) => ({ supplier: s.name, paid: money(s.amount) })),
       };
     },
   },
@@ -572,13 +640,14 @@ const readTools = [
     input_schema: { type: "object", properties: {} },
     async run() {
       const due = await customerService.listDueInstruments();
+      const stillDue = (i) => (i.amount || 0) - (i.receivedAmount || 0);
       return {
         count: due.length,
-        totalAmount: money(due.reduce((sum, i) => sum + (i.amount || 0), 0)),
+        totalAmount: money(due.reduce((sum, i) => sum + stillDue(i), 0)),
         instruments: due.slice(0, 30).map((i) => ({
           party: i.customer?.name || "",
           kind: i.kind,
-          amount: money(i.amount),
+          amount: money(stillDue(i)),
           dueDate: i.dueDate,
           notes: i.notes || "",
         })),
@@ -1129,7 +1198,7 @@ const readTools = [
     name: "get_production_margin",
     kind: "read",
     description:
-      "Manufacturing cost versus sale value per kg, split by hub and drum — the main profitability view. Use for 'profit kitna hai', 'cost per kg', 'margin'.",
+      "Manufacturing cost versus sale value, split by hub and drum. Use for 'cost per kg' and 'margin on hubs'. For the business's total profit use get_party_margin, which is the Dashboard figure.",
     input_schema: { type: "object", properties: { ...DATE_RANGE_PROPS } },
     async run({ dateFrom, dateTo }) {
       const report = await financeService.getProductionMargin({ dateFrom, dateTo });
@@ -1170,7 +1239,7 @@ const readTools = [
     name: "get_party_margin",
     kind: "read",
     description:
-      "Profit per party — what each was sold for against what it cost to make. Use for 'kis party se zyada faida', 'which customer is most profitable'.",
+      "Net profit for a period (totals.profit, the Dashboard figure) and profit per party. Use for 'profit kitna hai', 'kis party se zyada faida', 'which customer is most profitable'.",
     input_schema: { type: "object", properties: { ...DATE_RANGE_PROPS } },
     async run({ dateFrom, dateTo }) {
       const report = await financeService.getPartySalesMargin({ dateFrom, dateTo });
