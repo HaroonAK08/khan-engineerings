@@ -29,6 +29,8 @@ const {
   sendPdf,
 } = require("./export.util");
 const { allocateThisMonthFirst } = require("../../utils/allocate-payments");
+const { buildKhata } = require("../../utils/party-khata");
+const { CHEQUE_CREDITS } = require("../customers/cheque-credit");
 
 function httpError(message, statusCode) {
   const err = new Error(message);
@@ -510,8 +512,6 @@ async function exportSales(query, format, res) {
     "Drum sales (net)": money(report.totals.drumSales),
     "Other sales (net)": money(report.totals.otherSales ?? 0),
     "Money received in period": money(report.totals.moneyReceived),
-    "Paid so far on these orders": money(report.totals.totalPaid),
-    "Still unpaid on these orders": money(report.totals.outstanding),
     "Hub units (net)": report.totals.hubUnits ?? 0,
     "Drum units (net)": report.totals.drumUnits ?? 0,
     "Other units (net)": report.totals.otherUnits ?? 0,
@@ -633,8 +633,6 @@ async function exportSales(query, format, res) {
           ["Drum sales (net)", money(report.totals.drumSales)],
           ["Other sales (net)", money(report.totals.otherSales ?? 0)],
           ["Money received in period", money(report.totals.moneyReceived)],
-          ["Paid so far on these orders", money(report.totals.totalPaid)],
-          ["Still unpaid on these orders", money(report.totals.outstanding)],
           ["Hub units (net)", report.totals.hubUnits ?? 0],
           ["Drum units (net)", report.totals.drumUnits ?? 0],
           ["Other units (net)", report.totals.otherUnits ?? 0],
@@ -1332,9 +1330,9 @@ async function loadReceivablesLedgerData() {
         .populate("customer", "name phone group")
         .sort({ entryDate: 1, createdAt: 1 })
         .lean(),
-      CustomerPayment.find({}).select("customer amount paymentDate").lean(),
+      CustomerPayment.find({}).select("customer amount paymentDate reference method notes").lean(),
       CustomerLedgerEntry.find({ type: "adjustment", signedAmount: { $lt: 0 } })
-        .select("customer signedAmount entryDate")
+        .select("customer signedAmount entryDate instrument notes")
         .lean(),
       PartyGroup.find({}).select("name").lean(),
     ]);
@@ -1347,231 +1345,60 @@ async function loadReceivablesLedgerData() {
   };
 }
 
-function buildReceivablesReportFromData(
-  data,
-  {
-    dateFrom,
-    dateTo,
-    asOfDate,
-    allowedCustomerIds = null,
-    groupMeta = null,
-    partyMeta = null,
-  } = {},
-) {
-  const asOf = asOfDate ? String(asOfDate).slice(0, 10) : null;
-  const { builties, adjustments, payments, creditAdjustments, groupNameMap } =
-    data;
-
-  const paymentsByCustomer = new Map();
-  for (const p of payments) {
-    if (asOf && !inDateRange(p.paymentDate, null, asOf)) continue;
-    const id = String(p.customer || "");
-    if (!id) continue;
-    const list = paymentsByCustomer.get(id) || [];
-    list.push({
-      id: String(p._id),
-      date: p.paymentDate,
-      amount: p.amount || 0,
-    });
-    paymentsByCustomer.set(id, list);
-  }
-  for (const a of creditAdjustments) {
-    if (asOf && !inDateRange(a.entryDate, null, asOf)) continue;
-    const id = String(a.customer || "");
-    if (!id) continue;
-    const list = paymentsByCustomer.get(id) || [];
-    list.push({
+/** Every ledger movement of every party, in the shape the khata works on. */
+function khataEntries({ builties, adjustments, payments, creditAdjustments }) {
+  const partyOf = (doc) => String(doc.customer?._id || doc.customer || "");
+  return [
+    ...adjustments.map((a) => ({
       id: String(a._id),
+      partyId: partyOf(a),
+      type: "previous_pending",
+      date: a.entryDate,
+      amount: a.signedAmount || a.amount,
+      reference: a.notes?.trim() || "Previous pending",
+    })),
+    ...builties.map((b) => {
+      const products = (Array.isArray(b.items) ? b.items : [])
+        .map((line) => formatBuiltyItemLine(line))
+        .filter(Boolean);
+      if (Number(b.discountAmount) > 0) {
+        products.push(`Discount given −${formatMoneyPlain(b.discountAmount)}`);
+      }
+      return {
+        id: String(b._id),
+        partyId: partyOf(b),
+        type: "builty",
+        date: b.builtyDate,
+        amount: b.totalAmount,
+        reference: b.builtyNo,
+        products,
+        productLines: builtyProductLines(b),
+        href: `/dashboard/builty/${b._id}`,
+      };
+    }),
+    ...payments.map((p) => ({
+      id: String(p._id),
+      partyId: partyOf(p),
+      type: "payment",
+      date: p.paymentDate,
+      amount: p.amount,
+      reference: p.reference?.trim() || p.notes?.trim() || p.method || "cash",
+    })),
+    ...creditAdjustments.map((a) => ({
+      id: String(a._id),
+      partyId: partyOf(a),
+      type: a.instrument ? "cheque" : "return",
       date: a.entryDate,
       amount: Math.abs(a.signedAmount || 0),
-    });
-    paymentsByCustomer.set(id, list);
-  }
-
-  const byCustomer = new Map();
-
-  function ensureParty(customerDoc, customerId) {
-    const id = String(customerId || "");
-    if (allowedCustomerIds && !allowedCustomerIds.has(id)) return null;
-    if (!byCustomer.has(id)) {
-      let partyGroupId = "";
-      if (customerDoc && typeof customerDoc === "object" && customerDoc.group) {
-        partyGroupId = String(customerDoc.group._id || customerDoc.group || "");
-      }
-      const c =
-        customerDoc && typeof customerDoc === "object"
-          ? {
-              id,
-              name: customerDoc.name || "—",
-              phone: customerDoc.phone || "",
-              groupId: partyGroupId,
-            }
-          : { id, name: "—", phone: "", groupId: "" };
-      byCustomer.set(id, { ...c, previousPending: [], builties: [] });
-    }
-    return byCustomer.get(id);
-  }
-
-  for (const a of adjustments) {
-    if (asOf && !inDateRange(a.entryDate, null, asOf)) continue;
-    const cust = a.customer;
-    const id = cust && typeof cust === "object" ? cust._id : a.customer;
-    const party = ensureParty(cust, id);
-    if (!party) continue;
-    party.previousPending.push({
-      type: "previous_pending",
-      id: String(a._id),
-      date: a.entryDate,
-      reference: a.notes?.trim() || "Previous pending",
-      totalAmount: roundMoney(a.signedAmount || a.amount),
-      products: [],
-      productLines: [],
-      href: `/dashboard/party/customers/${party.id}`,
-    });
-  }
-
-  for (const b of builties) {
-    if (asOf && !inDateRange(b.builtyDate, null, asOf)) continue;
-    const cust = b.customer;
-    const id = cust && typeof cust === "object" ? cust._id : b.customer;
-    const party = ensureParty(cust, id);
-    if (!party) continue;
-    const productLines = builtyProductLines(b);
-    const products = (Array.isArray(b.items) ? b.items : [])
-      .map((line) => formatBuiltyItemLine(line))
-      .filter(Boolean);
-    if (Number(b.discountAmount) > 0) {
-      products.push(`Discount given −${formatMoneyPlain(b.discountAmount)}`);
-    }
-    party.builties.push({
-      type: "builty",
-      id: String(b._id),
-      date: b.builtyDate,
-      reference: b.builtyNo,
-      totalAmount: roundMoney(b.totalAmount),
-      products,
-      productLines,
-      href: `/dashboard/builty/${b._id}`,
-    });
-  }
-
-  const records = [];
-  for (const party of byCustomer.values()) {
-    const charges = [
-      ...party.previousPending.map((item) => ({
-        ...item,
-        kind: "adjustment",
-        amount: item.totalAmount,
-      })),
-      ...party.builties.map((item) => ({
-        ...item,
-        kind: "invoice",
-        amount: item.totalAmount,
-      })),
-    ];
-    const allocated = allocateThisMonthFirst(
-      charges,
-      paymentsByCustomer.get(party.id) || [],
-    );
-    const byId = new Map(allocated.map((c) => [c.id, c]));
-
-    for (const item of [...party.previousPending, ...party.builties]) {
-      const row = byId.get(item.id);
-      const amountPaid = roundMoney(row?.paid || 0);
-      const balance = roundMoney(row?.remaining ?? item.totalAmount);
-      if (balance <= 0) continue;
-      if (!inDateRange(item.date, dateFrom, dateTo)) continue;
-
-      records.push({
-        id: item.id,
-        type: item.type,
-        date: item.date,
-        reference: item.reference,
-        partyId: party.id,
-        partyName: party.name,
-        partyPhone: party.phone,
-        groupId: party.groupId || "",
-        products: item.products || [],
-        productLines: item.productLines || [],
-        totalAmount: item.totalAmount,
-        amountPaid,
-        balance,
-        href: item.href,
-      });
-    }
-  }
-
-  records.sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-  );
-
-  const byPartyMap = new Map();
-  for (const r of records) {
-    const key = r.partyId || r.partyName;
-    const existing = byPartyMap.get(key);
-    if (existing) {
-      existing.balance = roundMoney(existing.balance + r.balance);
-      existing.recordCount += 1;
-    } else {
-      byPartyMap.set(key, {
-        partyId: r.partyId,
-        name: r.partyName,
-        phone: r.partyPhone,
-        groupId: r.groupId || "",
-        balance: r.balance,
-        recordCount: 1,
-      });
-    }
-  }
-  const byParty = [...byPartyMap.values()].sort(
-    (a, b) => b.balance - a.balance,
-  );
-
-  const byGroupMap = new Map();
-  for (const p of byParty) {
-    const key = p.groupId || "__ungrouped__";
-    const existing = byGroupMap.get(key);
-    if (existing) {
-      existing.balance = roundMoney(existing.balance + p.balance);
-      existing.recordCount += p.recordCount;
-      existing.partyCount += 1;
-    } else {
-      byGroupMap.set(key, {
-        groupId: p.groupId || "",
-        name: p.groupId ? groupNameMap.get(p.groupId) || "—" : "Ungrouped",
-        balance: p.balance,
-        recordCount: p.recordCount,
-        partyCount: 1,
-      });
-    }
-  }
-  const byGroup = [...byGroupMap.values()].sort(
-    (a, b) => b.balance - a.balance,
-  );
-  const totalReceivable = roundMoney(
-    records.reduce((s, r) => s + r.balance, 0),
-  );
-
-  return {
-    period: { from: dateFrom || null, to: dateTo || null },
-    group: groupMeta,
-    party: partyMeta,
-    totals: {
-      totalReceivable,
-      partyCount: byParty.length,
-      groupCount: byGroup.filter((g) => Boolean(g.groupId)).length,
-      recordCount: records.length,
-    },
-    byParty,
-    byGroup,
-    records,
-  };
+      reference: a.notes?.trim() || "—",
+    })),
+  ];
 }
 
 /**
- * Money still to collect after payment allocation (this month's builties first,
- * then older, then previous pending). With no dates = full outstanding (khata).
- * With a date range = unpaid builties / pending in that period only.
+ * Receivables as a khata: what each party owes at the end of dateTo (or now).
+ * Payments come off the party's total, never off a particular bill. With a
+ * dateFrom, earlier entries are carried in as the party's old balance.
  */
 async function getReceivablesReport({
   dateFrom,
@@ -1619,14 +1446,95 @@ async function getReceivablesReport({
   }
 
   const data = await loadReceivablesLedgerData();
-  return buildReceivablesReportFromData(data, {
-    dateFrom,
-    dateTo,
-    asOfDate,
-    allowedCustomerIds,
-    groupMeta,
-    partyMeta,
+  const entries = khataEntries(data).filter(
+    (e) => !allowedCustomerIds || allowedCustomerIds.has(e.partyId),
+  );
+  const khata = buildKhata(entries, { dateFrom, dateTo: asOfDate || dateTo });
+
+  const customers = await Customer.find({
+    _id: { $in: khata.rows.map((r) => r.partyId) },
+  })
+    .select("name phone group")
+    .lean();
+  const customerById = new Map(customers.map((c) => [String(c._id), c]));
+  const parties = khata.rows.map((r) => {
+    const c = customerById.get(r.partyId);
+    return {
+      ...r,
+      name: c?.name || "—",
+      phone: c?.phone || "",
+      groupId: c?.group ? String(c.group) : "",
+    };
   });
+  const partyById = new Map(parties.map((p) => [p.partyId, p]));
+
+  const withParty = (entry) => {
+    const party = partyById.get(entry.partyId);
+    return {
+      href: `/dashboard/party/customers/${entry.partyId}`,
+      products: [],
+      productLines: [],
+      ...entry,
+      partyName: party?.name || "—",
+      partyPhone: party?.phone || "",
+      groupId: party?.groupId || "",
+    };
+  };
+  const records = [
+    ...parties
+      .filter((p) => p.opening)
+      .map((p) =>
+        withParty({
+          id: `opening-${p.partyId}`,
+          partyId: p.partyId,
+          type: "opening",
+          date: dateFrom,
+          reference: "Old balance",
+          debit: 0,
+          credit: 0,
+          balance: p.opening,
+        }),
+      ),
+    ...khata.records.map(withParty),
+  ];
+
+  const byParty = parties
+    .filter((p) => p.left > 0)
+    .map((p) => ({ ...p, balance: p.left, recordCount: p.entryCount }));
+
+  const byGroupMap = new Map();
+  for (const p of byParty) {
+    const key = p.groupId || "__ungrouped__";
+    const row = byGroupMap.get(key) || {
+      groupId: p.groupId,
+      name: p.groupId ? data.groupNameMap.get(p.groupId) || "—" : "Ungrouped",
+      balance: 0,
+      recordCount: 0,
+      partyCount: 0,
+    };
+    row.balance = roundMoney(row.balance + p.balance);
+    row.recordCount += p.recordCount;
+    row.partyCount += 1;
+    byGroupMap.set(key, row);
+  }
+  const byGroup = [...byGroupMap.values()].sort((a, b) => b.balance - a.balance);
+
+  return {
+    period: { from: dateFrom || null, to: dateTo || null },
+    group: groupMeta,
+    party: partyMeta,
+    totals: {
+      totalReceivable: khata.totals.receivable,
+      totalAdvance: khata.totals.advance,
+      partyCount: byParty.length,
+      groupCount: byGroup.filter((g) => Boolean(g.groupId)).length,
+      recordCount: byParty.reduce((n, p) => n + p.recordCount, 0),
+    },
+    byParty,
+    byGroup,
+    records,
+    summary: { rows: parties, totals: khata.totals },
+  };
 }
 
 function isoDateOnMonthDay(year, monthIndex0, dayOfMonth) {
@@ -1654,14 +1562,11 @@ async function getMonthlyReceivablesReport({ date, year, groupId } = {}) {
   const asOf = parseDate(asOfRaw, "date");
   asOf.setHours(23, 59, 59, 999);
   const y = Number(year) || asOf.getFullYear();
-  const bounds = yearBounds(y);
-  const dateFrom = toIsoDateLocal(bounds.start);
+  const dateFrom = toIsoDateLocal(yearBounds(y).start);
   const dateTo = toIsoDateLocal(asOf);
   const asOfIso = toIsoDateLocal(asOf);
 
   const report = await getReceivablesReport({
-    dateFrom,
-    dateTo,
     asOfDate: asOfIso,
     groupId: groupId || undefined,
   });
@@ -1676,42 +1581,45 @@ async function getMonthlyReceivablesReport({ date, year, groupId } = {}) {
   }
 
   const mode = groupId ? "party" : "group";
-  const groupNameById = new Map(
-    (report.byGroup || []).map((g) => [
-      g.groupId || "__ungrouped__",
-      g.name || "Ungrouped",
-    ]),
-  );
+  const data = await loadReceivablesLedgerData();
+  const entries = khataEntries(data);
+  const customers = await Customer.find({}).select("name group").lean();
+  const customerById = new Map(customers.map((c) => [String(c._id), c]));
+  const groupMembers = groupId ? new Set(report.summary.rows.map((r) => r.partyId)) : null;
 
   const rowsMap = new Map();
-  for (const r of report.records || []) {
-    const mk = monthKeyFromDate(r.date);
-    if (!mk.startsWith(`${y}-`)) continue;
-    const balance = roundMoney(r.balance || 0);
-    if (balance <= 0) continue;
-
-    let rowId;
-    let rowName;
-    if (mode === "party") {
-      rowId = r.partyId || r.partyName || "unknown";
-      rowName = r.partyName || "—";
-    } else {
-      rowId = r.groupId || "__ungrouped__";
-      rowName = groupNameById.get(rowId) || (r.groupId ? "—" : "Ungrouped");
+  function addBalances(asOfDay, apply) {
+    for (const p of buildKhata(entries, { dateTo: asOfDay }).rows) {
+      if (p.left <= 0 || (groupMembers && !groupMembers.has(p.partyId))) continue;
+      const customer = customerById.get(p.partyId);
+      const group = customer?.group ? String(customer.group) : "";
+      const rowId = mode === "party" ? p.partyId : group || "__ungrouped__";
+      if (!rowsMap.has(rowId)) {
+        rowsMap.set(rowId, {
+          id: rowId === "__ungrouped__" ? "" : rowId,
+          name:
+            mode === "party"
+              ? customer?.name || "—"
+              : data.groupNameMap.get(group) || "Ungrouped",
+          months: emptyMonthMap(),
+          total: 0,
+        });
+      }
+      apply(rowsMap.get(rowId), p.left);
     }
-
-    if (!rowsMap.has(rowId)) {
-      rowsMap.set(rowId, {
-        id: rowId === "__ungrouped__" ? "" : rowId,
-        name: rowName,
-        months: emptyMonthMap(),
-        total: 0,
-      });
-    }
-    const row = rowsMap.get(rowId);
-    row.months[mk] = roundMoney((row.months[mk] || 0) + balance);
-    row.total = roundMoney(row.total + balance);
   }
+
+  months.forEach((m, i) => {
+    if (`${m.key}-01` > asOfIso) return;
+    const monthEnd = toIsoDateLocal(new Date(y, i + 1, 0, 12, 0, 0, 0));
+    addBalances(monthEnd < asOfIso ? monthEnd : asOfIso, (row, left) => {
+      row.months[m.key] = roundMoney(row.months[m.key] + left);
+    });
+  });
+  // The total column is the balance on the chosen date, not a sum of months.
+  addBalances(asOfIso, (row, left) => {
+    row.total = roundMoney(row.total + left);
+  });
 
   const rows = [...rowsMap.values()].sort((a, b) => b.total - a.total);
   const monthTotals = emptyMonthMap();
@@ -2106,8 +2014,8 @@ async function getYearlyCalendarReport({
     };
   }
 
-  if (single) {
-    // One date = outstanding as of that day in each month that has already passed.
+  if (single || view !== "supplier") {
+    // Outstanding as of the chosen day (or month end) in each month.
     if (view === "supplier") {
       const payData = await loadPayablesLedgerData();
       for (let i = 0; i < 12; i += 1) {
@@ -2129,49 +2037,40 @@ async function getYearlyCalendarReport({
     }
 
     const data = await loadReceivablesLedgerData();
-    const groupNameById = data.groupNameMap;
+    const entries = khataEntries(data);
+    const customers = await Customer.find({}).select("name group").lean();
+    const customerById = new Map(customers.map((c) => [String(c._id), c]));
     for (let i = 0; i < 12; i += 1) {
       const asOf = snapshotAsOfForMonth(y, i, asOfOpts);
-      if (!asOf) continue;
-      const monthKey = months[i].key;
-      // Full outstanding as of that day (unpaid from earlier months carries forward).
-      const receivables = buildReceivablesReportFromData(data, {
-        asOfDate: asOf,
-      });
+      if (!asOf || asOf.slice(0, 7) > todayIso.slice(0, 7)) continue;
       const byRow = new Map();
-      for (const r of receivables.records || []) {
-        const balance = roundMoney(r.balance || 0);
-        if (balance <= 0) continue;
-        if (view === "party") {
-          const id = r.partyId || r.partyName || "unknown";
-          const prev = byRow.get(id) || {
-            name: r.partyName || "—",
-            href: r.partyId ? `/dashboard/party/customers/${r.partyId}` : "",
-            bal: 0,
-          };
-          prev.bal = roundMoney(prev.bal + balance);
-          byRow.set(id, prev);
-        } else {
-          const id = r.groupId || "__ungrouped__";
-          const prev = byRow.get(id) || {
-            name:
-              groupNameById.get(r.groupId) || (r.groupId ? "—" : "Ungrouped"),
-            href:
-              id && id !== "__ungrouped__"
-                ? `/dashboard/party/groups/${id}`
+      for (const p of buildKhata(entries, { dateTo: asOf }).rows) {
+        if (p.left <= 0) continue;
+        const customer = customerById.get(p.partyId);
+        const group = customer?.group ? String(customer.group) : "";
+        const id = view === "party" ? p.partyId : group || "__ungrouped__";
+        const row = byRow.get(id) || {
+          name:
+            view === "party"
+              ? customer?.name || "—"
+              : data.groupNameMap.get(group) || "Ungrouped",
+          href:
+            view === "party"
+              ? `/dashboard/party/customers/${p.partyId}`
+              : group
+                ? `/dashboard/party/groups/${group}`
                 : "",
-            bal: 0,
-          };
-          prev.bal = roundMoney(prev.bal + balance);
-          byRow.set(id, prev);
-        }
+          bal: 0,
+        };
+        row.bal = roundMoney(row.bal + p.left);
+        byRow.set(id, row);
       }
       for (const [id, info] of byRow.entries()) {
-        setSnapshot(id, info.name, monthKey, info.bal, "money", info.href);
+        setSnapshot(id, info.name, months[i].key, info.bal, "money", info.href);
       }
     }
     return finishSnapshotRows("receivable");
-  } else if (view === "supplier") {
+  } else {
     const payables = await getPayablesReport({
       dateFrom: fromStr,
       dateTo: toStr,
@@ -2184,43 +2083,6 @@ async function getYearlyCalendarReport({
         r.balance,
         r.href,
       );
-    }
-  } else {
-    const receivables = await getReceivablesReport({
-      dateFrom: fromStr,
-      dateTo: toStr,
-      asOfDate: asOfIso,
-    });
-    const groupNameById = new Map(
-      (receivables.byGroup || []).map((g) => [
-        g.groupId || "__ungrouped__",
-        g.name || "Ungrouped",
-      ]),
-    );
-    for (const r of receivables.records || []) {
-      const balance = roundMoney(r.balance || 0);
-      if (balance <= 0) continue;
-      const mk = monthKeyFromDate(r.date);
-      if (view === "party") {
-        addAmount(
-          r.partyId || r.partyName || "unknown",
-          r.partyName || "—",
-          mk,
-          balance,
-          r.partyId ? `/dashboard/party/customers/${r.partyId}` : "",
-        );
-      } else {
-        const rowId = r.groupId || "__ungrouped__";
-        addAmount(
-          rowId,
-          groupNameById.get(rowId) || (r.groupId ? "—" : "Ungrouped"),
-          mk,
-          balance,
-          rowId && rowId !== "__ungrouped__"
-            ? `/dashboard/party/groups/${rowId}`
-            : "",
-        );
-      }
     }
   }
 
@@ -2311,14 +2173,32 @@ async function getReceivedReport({
     filter.customer = { $in: [...allowedCustomerIds] };
   }
 
-  const [payments, allGroups] = await Promise.all([
+  const chequeFilter = {
+    ...CHEQUE_CREDITS,
+    ...dateRangeFilter("entryDate", dateFrom, dateTo),
+  };
+  if (filter.customer) chequeFilter.customer = filter.customer;
+
+  const [cashPayments, cheques, allGroups] = await Promise.all([
     CustomerPayment.find(filter)
       .populate("customer", "name phone group")
       .populate("builty", "builtyNo")
       .sort({ paymentDate: -1, createdAt: -1 })
       .lean(),
+    CustomerLedgerEntry.find(chequeFilter)
+      .populate("customer", "name phone group")
+      .lean(),
     PartyGroup.find({}).select("name").lean(),
   ]);
+  const payments = [
+    ...cashPayments,
+    ...cheques.map((c) => ({
+      ...c,
+      paymentDate: c.entryDate,
+      amount: Math.abs(c.signedAmount || 0),
+      method: "cheque",
+    })),
+  ].sort((a, b) => b.paymentDate - a.paymentDate);
 
   const groupNameMap = new Map(allGroups.map((g) => [String(g._id), g.name]));
 
@@ -2879,18 +2759,26 @@ async function exportReceivables(query, format, res) {
       ? `Money receivables report — ${report.group.name}`
       : "Money receivables report";
 
-  const partyColumns = ["Party", "Records", "Party receivable"];
-  const partyRows = (report.byParty || []).map((p) => [
-    p.name,
-    p.recordCount,
-    money(p.balance),
-  ]);
+  const summaryColumns = [
+    "Party",
+    "Old balance",
+    "Billed",
+    "Received",
+    "Returns / discounts",
+    "Left",
+  ];
+  const summaryCells = (label, r) => [
+    label,
+    money(r.opening),
+    money(r.billed),
+    money(r.received),
+    money(r.credits),
+    money(r.left),
+  ];
+  const partyColumns = summaryColumns;
+  const partyRows = report.summary.rows.map((p) => summaryCells(p.name, p));
   if (partyRows.length > 0) {
-    partyRows.push([
-      "Total receivables",
-      report.totals.recordCount,
-      money(report.totals.totalReceivable),
-    ]);
+    partyRows.push(summaryCells("Total", report.summary.totals));
   }
 
   const groupColumns = ["Group", "Parties", "Records", "Group receivable"];
@@ -2914,8 +2802,8 @@ async function exportReceivables(query, format, res) {
     "Type",
     "Reference",
     "Party",
-    "Total",
-    "Paid",
+    "Billed",
+    "Paid / credit",
     "Balance",
   ];
   const recordColWidths = [0.11, 0.12, 0.16, 0.19, 0.14, 0.14, 0.14];
@@ -2928,15 +2816,25 @@ async function exportReceivables(query, format, res) {
     "right",
     "right",
   ];
+  const typeLabels = {
+    opening: "Old balance",
+    previous_pending: "Previous pending",
+    builty: "Builty",
+    payment: "Payment",
+    cheque: "Cheque",
+    return: "Return",
+  };
   const recordRows = (report.records || []).map((r) => [
     fmtDate(r.date),
-    r.type === "previous_pending" ? "Previous pending" : "Builty",
+    typeLabels[r.type] || r.type,
     r.reference,
     r.partyName,
-    money(r.totalAmount),
-    money(r.amountPaid),
+    r.debit ? money(r.debit) : "",
+    r.credit ? money(r.credit) : "",
     money(r.balance),
   ]);
+  // Product lines are only useful on one party's statement.
+  const itemRecords = report.party ? report.records : [];
 
   const itemColumns = ["Product", "Qty", "Price", "Amount"];
   const itemColWidths = [0.46, 0.12, 0.21, 0.21];
@@ -2951,7 +2849,7 @@ async function exportReceivables(query, format, res) {
       rows: recordRows,
     });
 
-    for (const r of report.records || []) {
+    for (const r of itemRecords) {
       const lines = r.productLines || [];
       if (!lines.length) continue;
       const rows = lines.map((line) => [
@@ -2965,9 +2863,9 @@ async function exportReceivables(query, format, res) {
       );
       rows.push({
         bold: true,
-        cells: ["Builty total", "", "", money(r.totalAmount)],
+        cells: ["Builty total", "", "", money(r.debit)],
       });
-      if (Math.abs(productsTotal - Number(r.totalAmount || 0)) > 0.009) {
+      if (Math.abs(productsTotal - Number(r.debit || 0)) > 0.009) {
         rows.splice(rows.length - 1, 0, {
           bold: false,
           cells: ["Line total", "", "", money(productsTotal)],
@@ -3008,7 +2906,6 @@ async function exportReceivables(query, format, res) {
         columns: partyColumns,
         rows: partyRows,
       });
-      pushRecordsSections(sections);
     } else {
       sections.push({
         heading: "Overall receivables",
@@ -3041,7 +2938,7 @@ async function exportReceivables(query, format, res) {
   }
 
   const excelProductSections = [];
-  for (const r of report.records || []) {
+  for (const r of itemRecords) {
     const lines = r.productLines || [];
     if (!lines.length) continue;
     excelProductSections.push({
@@ -3056,7 +2953,7 @@ async function exportReceivables(query, format, res) {
         ]),
         {
           bold: true,
-          cells: ["Builty total", "", "", money(r.totalAmount)],
+          cells: ["Builty total", "", "", money(r.debit)],
         },
       ],
     });
@@ -3645,6 +3542,7 @@ const COMBINED_MODULES = [
   "inventory",
   "finance",
   "receivables",
+  "received",
   "payables",
 ];
 
@@ -4168,8 +4066,6 @@ async function collectModuleSection(kind, query) {
         "Total sales (billed)": money(t.totalSales),
         "Hub sales": money(t.hubSales),
         "Drum sales": money(t.drumSales),
-        "Total paid (collected)": money(t.totalPaid),
-        "Outstanding (still unpaid)": money(t.outstanding),
         "Hub units": t.hubUnits ?? 0,
         "Drum units": t.drumUnits ?? 0,
         "Total units": t.totalUnits ?? 0,
@@ -4179,8 +4075,6 @@ async function collectModuleSection(kind, query) {
         ["Total sales (billed)", money(t.totalSales)],
         ["Hub sales", money(t.hubSales)],
         ["Drum sales", money(t.drumSales)],
-        ["Total paid (collected)", money(t.totalPaid)],
-        ["Outstanding (still unpaid)", money(t.outstanding)],
         ["Hub units", t.hubUnits ?? 0],
         ["Drum units", t.drumUnits ?? 0],
         ["Total units", t.totalUnits ?? 0],
@@ -4433,6 +4327,17 @@ async function collectModuleSection(kind, query) {
   if (kind === "receivables") {
     const report = await getReceivablesReport(query);
     const t = report.totals || {};
+    const k = report.summary.totals;
+    // Old balance + billed - returns - received + advance = to receive.
+    const khata = [
+      ["Old balance", money(k.opening)],
+      ["Billed (incl. previous pending)", money(k.billed)],
+      ["Returns / discounts", money(k.credits)],
+      ["Total received", money(k.received)],
+      ["Advance held", money(k.advance)],
+      ["To receive", money(t.totalReceivable)],
+      ["Parties with balance", t.partyCount || 0],
+    ];
     return {
       id: "receivables",
       sheetName: "Receivables",
@@ -4445,16 +4350,40 @@ async function collectModuleSection(kind, query) {
         p.recordCount,
         money(p.balance),
       ]),
+      meta: Object.fromEntries(khata),
+      conclusion: khata,
+    };
+  }
+
+  if (kind === "received") {
+    const report = await getReceivedReport(query);
+    const t = report.totals || {};
+    const rows = (report.records || []).map((r) => [
+      fmtDate(r.date),
+      r.partyName,
+      r.reference,
+      r.method || "cash",
+      money(r.amount),
+    ]);
+    if (rows.length > 0) {
+      rows.push(["Total received", "", "", "", money(t.totalReceived)]);
+    }
+    return {
+      id: "received",
+      sheetName: "Received",
+      title: "Received",
+      heading: "Received",
+      columns: ["Date", "Party", "Reference", "Method", "Amount (Rs.)"],
+      rows,
       meta: {
-        "Total receivable (parties still owe)": money(t.totalReceivable),
-        "Parties with balance": t.partyCount || 0,
-        Records: t.recordCount || 0,
+        "Total received": money(t.totalReceived),
+        "Parties paid": t.partyCount || 0,
+        Payments: t.recordCount || 0,
       },
       conclusion: [
-        ["Total receivable (parties still owe)", money(t.totalReceivable)],
-        ["Parties with balance", t.partyCount || 0],
-        ["Open records", t.recordCount || 0],
-        ["Groups with balance", t.groupCount || 0],
+        ["Total received", money(t.totalReceived)],
+        ["Parties paid", t.partyCount || 0],
+        ["Payments", t.recordCount || 0],
       ],
     };
   }
@@ -4588,6 +4517,18 @@ const COMBINED_URDU_LABELS = {
   Finance: "مالی امور",
   Receivables: "وصول طلب",
   Payables: "قابل ادائیگی",
+  Received: "وصول شدہ",
+  "Received — totals": "وصول شدہ — کل",
+  "Total received": "کل وصولی",
+  "Old balance": "پرانا بقایا",
+  "Billed (incl. previous pending)": "بل (پچھلا بقایا شامل)",
+  "Returns / discounts": "واپسی / رعایت",
+  "Advance held": "پیشگی رقم",
+  "To receive": "لینا ہے",
+  "Parties paid": "ادائیگی کرنے والے فریق",
+  Payments: "ادائیگیاں",
+  Reference: "حوالہ",
+  Method: "طریقہ",
   Conclusion: "خلاصہ",
   "Conclusion — totals": "خلاصہ — کل",
   "Company position — totals": "کمپنی کی پوزیشن — کل",

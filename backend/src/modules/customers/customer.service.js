@@ -6,7 +6,11 @@ const CustomerInstrument = require("./customer-instrument.model");
 const LedgerEntry = require("../ledger/ledger.model");
 const Builty = require("../builty/builty.model");
 const PartyGroup = require("../party-groups/party-group.model");
-const { addChequeCredit, removeChequeCredit } = require("./cheque-credit");
+const {
+  CHEQUE_CREDITS,
+  addChequeCredit,
+  removeChequeCredit,
+} = require("./cheque-credit");
 const {
   dayRange,
   wantsConfirmDuplicate,
@@ -104,7 +108,7 @@ async function getWithBalance(id) {
       { $group: { _id: null, total: { $sum: "$signedAmount" } } },
     ]),
     CustomerLedgerEntry.aggregate([
-      { $match: { customer: customer._id, type: "payment" } },
+      { $match: { customer: customer._id, $or: [{ type: "payment" }, CHEQUE_CREDITS] } },
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]),
   ]);

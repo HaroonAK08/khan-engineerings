@@ -1,6 +1,7 @@
 const Builty = require("./builty.model");
 const CustomerPayment = require("../customers/customer-payment.model");
 const CustomerLedgerEntry = require("../customers/customer-ledger.model");
+const { CHEQUE_CREDITS } = require("../customers/cheque-credit");
 const customerService = require("../customers/customer.service");
 const inventoryService = require("../inventory/inventory.service");
 const Product = require("../products/product.model");
@@ -898,7 +899,7 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
   if (match.customer) receivedMatch.customer = match.customer;
   if (match.builtyDate) receivedMatch.paymentDate = match.builtyDate;
 
-  const [allBuilties, outstanding, byCustomer, totals, unitTotals, byProductRows, receivedRows] =
+  const [allBuilties, outstanding, byCustomer, totals, unitTotals, byProductRows, receivedRows, chequeRows] =
     await Promise.all([
     Builty.find(match)
       .populate("customer", "name phone group")
@@ -1023,6 +1024,16 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     ]),
     CustomerPayment.aggregate([
       { $match: receivedMatch },
+      { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
+    ]),
+    CustomerLedgerEntry.aggregate([
+      {
+        $match: {
+          ...CHEQUE_CREDITS,
+          ...(match.customer ? { customer: match.customer } : {}),
+          ...(match.builtyDate ? { entryDate: match.builtyDate } : {}),
+        },
+      },
       { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
     ]),
   ]);
@@ -1167,8 +1178,8 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
       ),
       /** Paid so far on this period's orders, on any date. Not the money received in it. */
       totalPaid: roundMoney(t.totalPaid || 0),
-      moneyReceived: roundMoney(receivedRows[0]?.total || 0),
-      moneyReceivedCount: receivedRows[0]?.count || 0,
+      moneyReceived: roundMoney((receivedRows[0]?.total || 0) + (chequeRows[0]?.total || 0)),
+      moneyReceivedCount: (receivedRows[0]?.count || 0) + (chequeRows[0]?.count || 0),
       outstanding: roundMoney(t.outstanding || 0),
       hubUnits: Number(units.hubUnits || 0) - claimsPeriod.hubUnits,
       drumUnits: Number(units.drumUnits || 0) - claimsPeriod.drumUnits,

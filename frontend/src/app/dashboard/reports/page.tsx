@@ -48,6 +48,26 @@ function previewTableClass(columnCount: number) {
   return columnCount >= 10 ? "w-full table-fixed text-[11px]" : undefined;
 }
 
+/** "Totals only" arrives as one Module | Item | Value table; show a box per module. */
+function previewSections(preview: CombinedReportPreview | null) {
+  return (preview?.sections ?? []).flatMap((section) => {
+    if (section.id !== "conclusion") return [section];
+    const byModule = new Map<string, string[][]>();
+    for (const row of section.rows) {
+      const [name, ...cells] = (Array.isArray(row) ? row : row.cells).map(String);
+      byModule.set(name, [...(byModule.get(name) ?? []), cells]);
+    }
+    return [...byModule].map(([name, rows]) => ({
+      ...section,
+      id: `${section.id}-${name}`,
+      title: name,
+      heading: name,
+      columns: section.columns.slice(1),
+      rows,
+    }));
+  });
+}
+
 function previewColumnLabel(column: string) {
   const labels: Record<string, string> = {
     "Product / Reference": "Product",
@@ -164,7 +184,10 @@ export default function ReportsHubPage() {
 
   const selectedModules = customModules.length ? customModules : undefined;
   const previewModules = selectedModules ?? COMBINED_REPORT_MODULES.map((m) => m.id);
-  const fullReportSideBySide = mode === "full" && previewModules.length > 1;
+  const shownSections = previewSections(preview);
+  const sideBySide =
+    shownSections.length > 1 &&
+    (mode === "full" || Boolean(preview?.sections.some((s) => s.id === "conclusion")));
   const handout = mode === "custom" && audience !== "company";
   const handoutId =
     audience === "party"
@@ -765,7 +788,7 @@ export default function ReportsHubPage() {
                   : ""}
           </CardDescription>
         </CardHeader>
-        <CardContent className={fullReportSideBySide ? "grid gap-6 md:grid-cols-2" : "flex flex-col gap-6"}>
+        <CardContent className={sideBySide ? "grid items-start gap-6 md:grid-cols-2" : "flex flex-col gap-6"}>
           {loadingPreview ? (
             <div className="flex justify-center py-12">
               <Loader2 className="size-6 animate-spin text-primary" />
@@ -779,11 +802,11 @@ export default function ReportsHubPage() {
                   : "No report data for this period."}
             </p>
           ) : (
-            preview.sections.map((section) => (
+            shownSections.map((section) => (
               <div key={section.id} className="min-w-0 flex flex-col gap-3">
                 <h3 className={cn(
                   "text-nameplate text-sm",
-                  fullReportSideBySide &&
+                  sideBySide &&
                     "rounded-lg bg-slate-800 px-3 py-2 text-white shadow-sm dark:bg-slate-700"
                 )}>
                   {section.heading || section.title}
@@ -857,7 +880,15 @@ export default function ReportsHubPage() {
                       <TableHeader>
                         <TableRow>
                           {section.columns.map((col, columnIndex) => (
-                            <TableHead className="px-1.5 py-2" key={col}>{previewColumnLabel(col)}</TableHead>
+                            <TableHead
+                              className={cn(
+                                "px-1.5 py-2",
+                                section.id.startsWith("conclusion-") && columnIndex === 1 && "text-right"
+                              )}
+                              key={col}
+                            >
+                              {previewColumnLabel(col)}
+                            </TableHead>
                           ))}
                         </TableRow>
                       </TableHeader>
@@ -876,7 +907,10 @@ export default function ReportsHubPage() {
                             {(Array.isArray(row) ? row : row.cells).map((cell, cellIndex) => (
                               <TableCell
                                 key={`${section.id}-${rowIndex}-${cellIndex}`}
-                                className="break-words px-1.5 py-1.5 font-data text-xs"
+                                className={cn(
+                                  "break-words px-1.5 py-1.5 font-data text-xs",
+                                  section.id.startsWith("conclusion-") && cellIndex === 1 && "text-right"
+                                )}
                               >
                                 {cell == null || cell === "" ? "—" : String(cell)}
                               </TableCell>

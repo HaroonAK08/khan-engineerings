@@ -39,4 +39,10 @@ async function moveChequeCredit(instrumentId, date) {
   if (entry) await syncParty(entry.customer);
 }
 
-module.exports = { addChequeCredit, removeChequeCredit, moveChequeCredit };
+/**
+ * Cheques passed on to suppliers count as money received from the party, though
+ * no cash came in. A bounce removes the entry, so it drops out again.
+ */
+const CHEQUE_CREDITS = { type: "adjustment", instrument: { $ne: null } };
+
+module.exports = { CHEQUE_CREDITS, addChequeCredit, removeChequeCredit, moveChequeCredit };

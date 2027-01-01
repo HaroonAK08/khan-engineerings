@@ -24,7 +24,7 @@ const Anthropic = require("@anthropic-ai/sdk");
 const OPENROUTER_URL = "https://openrouter.ai/api";
 const DEFAULT_MODEL = "claude-sonnet-5";
 const DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5";
-const DEFAULT_MAX_TOKENS = 2048;
+const DEFAULT_MAX_TOKENS = 8000;
 
 let client = null;
 /** Rebuild the client when the resolved provider changes. */

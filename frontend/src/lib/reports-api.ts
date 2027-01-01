@@ -141,13 +141,42 @@ export type ReceivablesReport = {
   party?: { id: string; name: string } | null;
   totals: {
     totalReceivable: number;
+    totalAdvance?: number;
     partyCount: number;
     groupCount?: number;
     recordCount: number;
   };
   byParty: MoneyPartyRollup[];
   byGroup?: MoneyGroupRollup[];
-  records: MoneyRecord[];
+  /** Khata entries with each party's running balance. */
+  records: KhataRecord[];
+  /** Running balance per party. Absent on older backends. */
+  summary?: {
+    rows: Array<PartySummaryTotals & { partyId: string; name: string }>;
+    totals: PartySummaryTotals;
+  };
+};
+
+export type KhataRecord = {
+  id: string;
+  type: "opening" | "previous_pending" | "builty" | "payment" | "cheque" | "return";
+  date: string | null;
+  reference: string;
+  partyId: string;
+  partyName: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  products?: string[];
+  href: string;
+};
+
+export type PartySummaryTotals = {
+  opening: number;
+  billed: number;
+  received: number;
+  credits: number;
+  left: number;
 };
 
 export type PayablesReport = {
@@ -462,6 +491,7 @@ export const COMBINED_REPORT_MODULES: Array<{ id: ExportKind; label: string }> =
     { id: "inventory", label: "Inventory" },
     { id: "finance", label: "Finance" },
     { id: "receivables", label: "Receivables" },
+    { id: "received", label: "Received" },
     { id: "payables", label: "Payables" },
   ];
 

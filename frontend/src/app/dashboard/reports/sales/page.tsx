@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { ReportsSubnav } from "@/components/layout/reports-subnav";
 import { ExportButtons } from "@/components/reports/export-buttons";
+import { PartyBuilties } from "@/components/reports/party-builties";
 import {
   ReportViewToggle,
   type ReportViewMode,
@@ -376,8 +377,6 @@ export default function SalesReportsHubPage() {
                     { label: t("salesReportsHub.drumUnits"), value: String(Math.round(tt.drumUnits ?? 0)) },
                     { label: t("salesReportsHub.totalUnits"), value: String(mainUnits) },
                     { label: t("salesReports.moneyReceived"), value: formatMoney(tt.moneyReceived ?? 0) },
-                    { label: t("salesReports.collected"), value: formatMoney(tt.totalPaid) },
-                    { label: t("salesReports.unpaid"), value: formatMoney(tt.outstanding) },
                   ])}
                 </div>
                 {otherUnits !== 0 || otherSales !== 0 ? (
@@ -401,11 +400,117 @@ export default function SalesReportsHubPage() {
             );
           })()}
 
-          <div className="flex flex-col gap-4">
-            {renderItemsSoldTable("hub", hubProducts)}
-            {renderItemsSoldTable("drum", drumProducts)}
-            {renderItemsSoldTable("other", otherProducts)}
-          </div>
+          {(view === "whole" || drilledParty) && !loading ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-nameplate text-sm">
+                  {drilledParty
+                    ? t("salesReportsHub.partyRecords", {
+                        name: report.party?.name || t("recvReports.col.party"),
+                      })
+                    : t("salesReportsHub.allRecords")}
+                </CardTitle>
+                <CardDescription>
+                  {drilledParty
+                    ? t("salesReportsHub.partyPdfHint")
+                    : t("salesReportsHub.allRecordsDesc")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="px-0">
+                {drilledParty ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("common.date")}</TableHead>
+                      <TableHead>{t("builty.col.no")}</TableHead>
+                      <TableHead>{t("builty.col.billNo")}</TableHead>
+                      {!drilledParty ? (
+                        <TableHead>{t("common.customer")}</TableHead>
+                      ) : null}
+                      <TableHead className="text-right">{t("orders.col.total")}</TableHead>
+                      <TableHead className="text-right">{t("salesReports.collected")}</TableHead>
+                      <TableHead className="text-right">{t("common.balance")}</TableHead>
+                      <TableHead>{t("orders.col.payment")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {records.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={drilledParty ? 7 : 8}
+                          className="text-muted-foreground"
+                        >
+                          {t("salesReportsHub.none")}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      records.map((r) => (
+                        <TableRow key={r.orderId}>
+                          <TableCell className="font-data text-xs whitespace-nowrap">
+                            {formatDate(r.orderDate)}
+                          </TableCell>
+                          <TableCell>
+                            <Link
+                              href={r.href || `/dashboard/builty/${r.orderId}`}
+                              className="font-data text-xs text-primary hover:underline"
+                            >
+                              {r.orderNo}
+                            </Link>
+                          </TableCell>
+                          <TableCell className="font-data text-xs text-muted-foreground">
+                            {r.billNo || "—"}
+                          </TableCell>
+                          {!drilledParty ? (
+                            <TableCell className="text-sm">{r.customer}</TableCell>
+                          ) : null}
+                          <TableCell className="font-data text-right text-xs">
+                            {formatMoney(r.totalAmount)}
+                          </TableCell>
+                          <TableCell className="font-data text-right text-xs">
+                            {formatMoney(r.amountPaid)}
+                          </TableCell>
+                          <TableCell className="font-data text-right text-xs text-destructive">
+                            {formatMoney(r.balance)}
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            {paymentStatusLabel(r.paymentStatus, t)}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                  {records.length > 0 ? (
+                    <TableFooter>
+                      <TableRow>
+                        <TableCell
+                          colSpan={drilledParty ? 4 : 5}
+                          className="font-medium"
+                        >
+                          {t("recvReports.grandTotal")}
+                        </TableCell>
+                        <TableCell className="font-data text-right text-xs">
+                          {formatMoney(report.totals.totalSales)}
+                        </TableCell>
+                        <TableCell className="font-data text-right text-xs">
+                          {formatMoney(report.totals.totalPaid)}
+                        </TableCell>
+                        <TableCell className="font-data text-right text-sm font-medium text-destructive">
+                          {formatMoney(report.totals.outstanding)}
+                        </TableCell>
+                        <TableCell />
+                      </TableRow>
+                    </TableFooter>
+                  ) : null}
+                </Table>
+                ) : (
+                  <PartyBuilties
+                    records={records}
+                    salesReturns={report.totals.salesReturns ?? 0}
+                  />
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
 
           {view === "group" && !drilledParty ? (
             <Card>
@@ -552,110 +657,12 @@ export default function SalesReportsHubPage() {
             </Card>
           ) : null}
 
-          {(view === "whole" || drilledParty) && !loading ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-nameplate text-sm">
-                  {drilledParty
-                    ? t("salesReportsHub.partyRecords", {
-                        name: report.party?.name || t("recvReports.col.party"),
-                      })
-                    : t("salesReportsHub.allRecords")}
-                </CardTitle>
-                <CardDescription>
-                  {drilledParty
-                    ? t("salesReportsHub.partyPdfHint")
-                    : t("salesReportsHub.allRecordsDesc")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("common.date")}</TableHead>
-                      <TableHead>{t("builty.col.no")}</TableHead>
-                      <TableHead>{t("builty.col.billNo")}</TableHead>
-                      {!drilledParty ? (
-                        <TableHead>{t("common.customer")}</TableHead>
-                      ) : null}
-                      <TableHead className="text-right">{t("orders.col.total")}</TableHead>
-                      <TableHead className="text-right">{t("salesReports.collected")}</TableHead>
-                      <TableHead className="text-right">{t("common.balance")}</TableHead>
-                      <TableHead>{t("orders.col.payment")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {records.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={drilledParty ? 7 : 8}
-                          className="text-muted-foreground"
-                        >
-                          {t("salesReportsHub.none")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      records.map((r) => (
-                        <TableRow key={r.orderId}>
-                          <TableCell className="font-data text-xs whitespace-nowrap">
-                            {formatDate(r.orderDate)}
-                          </TableCell>
-                          <TableCell>
-                            <Link
-                              href={r.href || `/dashboard/builty/${r.orderId}`}
-                              className="font-data text-xs text-primary hover:underline"
-                            >
-                              {r.orderNo}
-                            </Link>
-                          </TableCell>
-                          <TableCell className="font-data text-xs text-muted-foreground">
-                            {r.billNo || "—"}
-                          </TableCell>
-                          {!drilledParty ? (
-                            <TableCell className="text-sm">{r.customer}</TableCell>
-                          ) : null}
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(r.totalAmount)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(r.amountPaid)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs text-destructive">
-                            {formatMoney(r.balance)}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {paymentStatusLabel(r.paymentStatus, t)}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                  {records.length > 0 ? (
-                    <TableFooter>
-                      <TableRow>
-                        <TableCell
-                          colSpan={drilledParty ? 4 : 5}
-                          className="font-medium"
-                        >
-                          {t("recvReports.grandTotal")}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {formatMoney(report.totals.totalSales)}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {formatMoney(report.totals.totalPaid)}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                          {formatMoney(report.totals.outstanding)}
-                        </TableCell>
-                        <TableCell />
-                      </TableRow>
-                    </TableFooter>
-                  ) : null}
-                </Table>
-              </CardContent>
-            </Card>
-          ) : null}
+
+          <div className="flex flex-col gap-4">
+            {renderItemsSoldTable("hub", hubProducts)}
+            {renderItemsSoldTable("drum", drumProducts)}
+            {renderItemsSoldTable("other", otherProducts)}
+          </div>
         </>
       )}
     </div>

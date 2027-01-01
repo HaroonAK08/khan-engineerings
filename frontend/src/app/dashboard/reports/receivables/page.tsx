@@ -6,11 +6,13 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { ReportsSubnav } from "@/components/layout/reports-subnav";
 import { ExportButtons } from "@/components/reports/export-buttons";
+import { PartySummaryCard } from "@/components/reports/party-summary-card";
+import { KhataTable } from "@/components/reports/khata-table";
 import {
   ReportViewToggle,
   type ReportViewMode,
 } from "@/components/reports/report-view-toggle";
-import { apiError, formatDate, formatMoney } from "@/lib/materials-api";
+import { apiError, formatMoney } from "@/lib/materials-api";
 import { useResource, queryKeys, policyForRange } from "@/lib/query";
 import {
   downloadReportExport,
@@ -41,24 +43,6 @@ import {
 import { useI18n } from "@/hooks/use-i18n";
 import { usePersistedDateRange } from "@/hooks/use-persisted-date-range";
 import type { MessageKey } from "@/lib/i18n/messages";
-
-function ProductLines({ lines, id }: { lines: string[]; id: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      {lines.map((line, index) => {
-        const [head, ...rest] = line.split(/\s+\|\s+/);
-        return (
-          <div key={`${id}-p-${index}`} className="leading-snug">
-            <p className="text-sm text-foreground">{head}</p>
-            {rest.length > 0 ? (
-              <p className="font-data text-[11px] text-muted-foreground">{rest.join(" | ")}</p>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 export default function ReceivablesReportPage() {
   const { t } = useI18n();
@@ -128,18 +112,13 @@ export default function ReceivablesReportPage() {
     }
   }
 
-  function typeLabel(type: string) {
-    const key = `recvReports.type.${type}` as MessageKey;
-    return t(key);
-  }
-
   function openGroup(g: { groupId: string; name: string }) {
     setPartyId("");
     setGroupId(g.groupId || "__ungrouped__");
     setView("party");
   }
 
-  function openParty(p: { partyId: string; name: string }) {
+  function openParty(p: { partyId: string }) {
     if (!p.partyId) return;
     setPartyId(p.partyId);
     setView("party");
@@ -273,7 +252,7 @@ export default function ReceivablesReportPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {[
                   {
-                    label: t("recvReports.total"),
+                    label: t(isAll ? "recvReports.total" : "recvReports.totalInDates"),
                     value: formatMoney(
                       view === "group" && !drilledParty && !drilledGroup
                         ? groupViewTotals.totalReceivable
@@ -298,12 +277,8 @@ export default function ReceivablesReportPage() {
                     ),
                   },
                   {
-                    label: t("recvReports.records"),
-                    value: String(
-                      view === "group" && !drilledParty && !drilledGroup
-                        ? groupViewTotals.recordCount
-                        : report.totals.recordCount
-                    ),
+                    label: t("recvReports.sum.advance"),
+                    value: formatMoney(report.totals.totalAdvance ?? 0),
                   },
                 ].map((s) => (
                   <div key={s.label} className="rounded-lg border border-border/70 px-4 py-3">
@@ -397,74 +372,15 @@ export default function ReceivablesReportPage() {
             </Card>
           ) : null}
 
-          {view === "party" && !drilledParty ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-nameplate text-sm">{t("recvReports.byParty")}</CardTitle>
-                <CardDescription>{t("recvReports.clickParty")}</CardDescription>
-              </CardHeader>
-              <CardContent className="px-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("recvReports.col.party")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.col.count")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.partyTotal")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.byParty.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={3} className="text-muted-foreground">
-                          {t("recvReports.empty")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      report.byParty.map((p) => (
-                        <TableRow
-                          key={p.partyId || p.name}
-                          tabIndex={0}
-                          className="cursor-pointer"
-                          onClick={() => openParty(p)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              openParty(p);
-                            }
-                          }}
-                        >
-                          <TableCell className="font-medium text-primary underline-offset-2 hover:underline">
-                            {p.name}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {p.recordCount}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs text-destructive">
-                            {formatMoney(p.balance)}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                  {report.byParty.length > 0 ? (
-                    <TableFooter>
-                      <TableRow>
-                        <TableCell className="font-medium">{t("recvReports.grandTotal")}</TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {report.totals.recordCount}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                          {formatMoney(report.totals.totalReceivable)}
-                        </TableCell>
-                      </TableRow>
-                    </TableFooter>
-                  ) : null}
-                </Table>
-              </CardContent>
-            </Card>
+          {view === "party" && !drilledParty && report.summary ? (
+            <PartySummaryCard
+              summary={report.summary}
+              showOpening={Boolean(dateFrom)}
+              onOpen={openParty}
+            />
           ) : null}
 
-          {view === "party" && drilledParty ? (
+          {drilledParty || view === "whole" ? (
             <Card>
               <CardHeader>
                 <CardTitle className="text-nameplate text-sm">
@@ -472,152 +388,10 @@ export default function ReceivablesReportPage() {
                     ? t("recvReports.partyRecords", { name: report.party.name })
                     : t("recvReports.allRecords")}
                 </CardTitle>
-                <CardDescription>{t("recvReports.partyPdfHint")}</CardDescription>
+                <CardDescription>{t("recvReports.sum.hint")}</CardDescription>
               </CardHeader>
               <CardContent className="px-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("common.date")}</TableHead>
-                      <TableHead>{t("recvReports.col.type")}</TableHead>
-                      <TableHead>{t("recvReports.col.reference")}</TableHead>
-                      <TableHead>{t("recvReports.col.products")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.col.total")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.col.paid")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.col.balance")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.records.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-muted-foreground">
-                          {t("recvReports.empty")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      report.records.map((r) => (
-                        <TableRow key={`${r.type}-${r.id}`}>
-                          <TableCell className="font-data text-xs whitespace-nowrap">
-                            {formatDate(r.date)}
-                          </TableCell>
-                          <TableCell className="text-sm">{typeLabel(r.type)}</TableCell>
-                          <TableCell>
-                            <Link href={r.href} className="font-data text-xs hover:underline">
-                              {r.reference}
-                            </Link>
-                          </TableCell>
-                          <TableCell className="max-w-[18rem]">
-                            {r.products && r.products.length > 0 ? (
-                              <ProductLines lines={r.products} id={r.id} />
-                            ) : (
-                              <span className="text-sm text-muted-foreground">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(r.totalAmount)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(r.amountPaid)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs text-destructive">
-                            {formatMoney(r.balance)}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                  {report.records.length > 0 ? (
-                    <TableFooter>
-                      <TableRow>
-                        <TableCell colSpan={6} className="font-medium">
-                          {t("recvReports.grandTotal")}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                          {formatMoney(report.totals.totalReceivable)}
-                        </TableCell>
-                      </TableRow>
-                    </TableFooter>
-                  ) : null}
-                </Table>
-              </CardContent>
-            </Card>
-          ) : null}
-
-          {view === "whole" && !drilledParty ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-nameplate text-sm">{t("recvReports.allRecords")}</CardTitle>
-                <CardDescription>
-                  {isAll ? t("recvReports.currentOutstanding") : t("recvReports.periodUnpaid")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("common.date")}</TableHead>
-                      <TableHead>{t("recvReports.col.party")}</TableHead>
-                      <TableHead>{t("recvReports.col.type")}</TableHead>
-                      <TableHead>{t("recvReports.col.reference")}</TableHead>
-                      <TableHead>{t("recvReports.col.products")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.col.total")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.col.paid")}</TableHead>
-                      <TableHead className="text-right">{t("recvReports.col.balance")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.records.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={8} className="text-muted-foreground">
-                          {t("recvReports.empty")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      report.records.map((r) => (
-                        <TableRow key={`${r.type}-${r.id}`}>
-                          <TableCell className="font-data text-xs whitespace-nowrap">
-                            {formatDate(r.date)}
-                          </TableCell>
-                          <TableCell className="text-sm">{r.partyName}</TableCell>
-                          <TableCell className="text-sm">{typeLabel(r.type)}</TableCell>
-                          <TableCell>
-                            <Link href={r.href} className="font-data text-xs hover:underline">
-                              {r.reference}
-                            </Link>
-                          </TableCell>
-                          <TableCell className="max-w-[18rem]">
-                            {r.products && r.products.length > 0 ? (
-                              <ProductLines lines={r.products} id={r.id} />
-                            ) : (
-                              <span className="text-sm text-muted-foreground">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(r.totalAmount)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(r.amountPaid)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs text-destructive">
-                            {formatMoney(r.balance)}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                  {report.records.length > 0 ? (
-                    <TableFooter>
-                      <TableRow>
-                        <TableCell colSpan={7} className="font-medium">
-                          {t("recvReports.grandTotal")}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                          {formatMoney(report.totals.totalReceivable)}
-                        </TableCell>
-                      </TableRow>
-                    </TableFooter>
-                  ) : null}
-                </Table>
+                <KhataTable records={report.records} showParty={!drilledParty} />
               </CardContent>
             </Card>
           ) : null}

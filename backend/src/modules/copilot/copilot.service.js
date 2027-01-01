@@ -26,11 +26,13 @@ const HISTORY_LIMIT = 40;
  * on every later turn.
  */
 const MAX_TOOL_RESULT_CHARS = 6000;
+/** A full list the user asked for needs far more room than a summary. */
+const MAX_DETAIL_RESULT_CHARS = 30000;
 
-function capToolResult(text) {
+function capToolResult(text, limit = MAX_TOOL_RESULT_CHARS) {
   const str = String(text ?? "");
-  if (str.length <= MAX_TOOL_RESULT_CHARS) return str;
-  return `${str.slice(0, MAX_TOOL_RESULT_CHARS)}\n…trimmed. Narrow the request (a date range, a name, or a smaller limit) to see the rest.`;
+  if (str.length <= limit) return str;
+  return `${str.slice(0, limit)}\n…trimmed. Narrow the request (a date range, a name, or a smaller limit) to see the rest.`;
 }
 
 function httpError(message, statusCode = 400, code) {
@@ -338,7 +340,12 @@ async function runReadTool(tool, input, ctx) {
         navigation: navigation || null,
       };
     }
-    return { content: capToolResult(JSON.stringify(result)), download: null, navigation: null };
+    const limit = input?.detail ? MAX_DETAIL_RESULT_CHARS : MAX_TOOL_RESULT_CHARS;
+    return {
+      content: capToolResult(JSON.stringify(result), limit),
+      download: null,
+      navigation: null,
+    };
   } catch (err) {
     console.error(`Copilot read tool "${tool.name}" failed:`, err.message);
     return { content: `Error: ${err.message}`, download: null, navigation: null };

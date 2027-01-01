@@ -58,6 +58,18 @@ const DATE_RANGE_PROPS = {
 };
 
 /**
+ * Summary tools answer with totals only. The rows behind them are left out
+ * unless the user asks, so the model has no breakdown to read out unprompted.
+ */
+const DETAIL_PROP = {
+  detail: {
+    type: "boolean",
+    description:
+      "Leave out for totals only. Set true when the user asks for details, a breakdown, a list, or who/which is top — every row is returned.",
+  },
+};
+
+/**
  * Resolve a name argument, or return the tool_result text explaining what to
  * ask the user. Returns `{ id }` on success, `{ error }` otherwise.
  */
@@ -295,15 +307,16 @@ const readTools = [
     name: "get_receivables",
     kind: "read",
     description:
-      "Money still to collect from parties, after payment allocation. With no dates this is the full outstanding khata. Returns the top parties by balance.",
+      "Money still to collect from parties, as a running-balance khata: payments come off each party's total. With no dates this is what they owe now; with dateTo it is what they owed at the end of that date. Returns the top parties by balance.",
     input_schema: {
       type: "object",
       properties: {
         ...DATE_RANGE_PROPS,
+        ...DETAIL_PROP,
         partyName: { type: "string", description: "Limit to one party" },
       },
     },
-    async run({ dateFrom, dateTo, partyName }) {
+    async run({ detail, dateFrom, dateTo, partyName }) {
       let customerId;
       if (partyName) {
         const found = await need("party", partyName);
@@ -319,9 +332,10 @@ const readTools = [
         period: report.period,
         totalReceivable: money(report.totals.totalReceivable),
         partyCount: report.totals.partyCount,
-        topParties: report.byParty
-          .slice(0, ROWS)
-          .map((p) => ({ party: p.name, balance: money(p.balance) })),
+        ...(detail && {
+          topParties: report.byParty
+            .map((p) => ({ party: p.name, balance: money(p.balance) })),
+        }),
       };
     },
   },
@@ -330,16 +344,17 @@ const readTools = [
     name: "get_payables",
     kind: "read",
     description: "Money the factory owes suppliers, with the biggest balances first.",
-    input_schema: { type: "object", properties: { ...DATE_RANGE_PROPS } },
-    async run({ dateFrom, dateTo }) {
+    input_schema: { type: "object", properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP } },
+    async run({ detail, dateFrom, dateTo }) {
       const report = await reportsService.getPayablesReport({ dateFrom, dateTo });
       const rows = report.bySupplier || report.records || [];
       return {
         period: report.period,
         totalPayable: money(report.totals?.totalPayable),
-        topSuppliers: rows
-          .slice(0, ROWS)
-          .map((s) => ({ supplier: s.name || s.supplier, balance: money(s.balance) })),
+        ...(detail && {
+          topSuppliers: rows
+            .map((s) => ({ supplier: s.name || s.supplier, balance: money(s.balance) })),
+        }),
       };
     },
   },
@@ -377,9 +392,9 @@ const readTools = [
       "Sales totals for a period — builty count, net sales after returns, and money received in the period, with top parties. moneyReceivedInPeriod is the answer to 'how much did we receive'. paidSoFarOnTheseOrders is a different figure: how much of these orders has been paid, on any date.",
     input_schema: {
       type: "object",
-      properties: { ...DATE_RANGE_PROPS, partyName: { type: "string" } },
+      properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP, partyName: { type: "string" } },
     },
-    async run({ dateFrom, dateTo, partyName }) {
+    async run({ detail, dateFrom, dateTo, partyName }) {
       let customerId;
       if (partyName) {
         const found = await need("party", partyName);
@@ -399,11 +414,22 @@ const readTools = [
         stillUnpaidOnTheseOrders: money(t.outstanding),
         hubUnits: t.hubUnits,
         drumUnits: t.drumUnits,
-        topParties: (report.topCustomers || []).slice(0, ROWS).map((p) => ({
-          party: p.name,
-          salesBeforeReturns: money(p.totalSales),
-          stillUnpaidOnTheseOrders: money(p.outstanding),
-        })),
+        ...(detail && {
+          topParties: (report.topCustomers || []).map((p) => ({
+            party: p.name,
+            salesBeforeReturns: money(p.totalSales),
+            stillUnpaidOnTheseOrders: money(p.outstanding),
+          })),
+        }),
+        ...(detail && {
+          builties: (report.records || []).map((r) => ({
+            builtyNo: r.orderNo,
+            date: r.orderDate,
+            party: r.customer,
+            amount: money(r.totalAmount),
+            unpaid: money(r.balance),
+          })),
+        }),
       };
     },
   },
@@ -415,9 +441,9 @@ const readTools = [
       "Money received from parties in a period, by the date it came in — the same as the Received report. Use for 'October mein kitna paisa aaya', 'total received', 'collection', 'what did X pay us this month'.",
     input_schema: {
       type: "object",
-      properties: { ...DATE_RANGE_PROPS, partyName: { type: "string" } },
+      properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP, partyName: { type: "string" } },
     },
-    async run({ dateFrom, dateTo, partyName }) {
+    async run({ detail, dateFrom, dateTo, partyName }) {
       let customerId;
       if (partyName) {
         const found = await need("party", partyName);
@@ -430,9 +456,18 @@ const readTools = [
         totalReceived: money(report.totals.totalReceived),
         paymentCount: report.records.length,
         partyCount: report.byParty.length,
-        topParties: report.byParty
-          .slice(0, ROWS)
-          .map((p) => ({ party: p.name, received: money(p.amount) })),
+        ...(detail && {
+          topParties: report.byParty
+            .map((p) => ({ party: p.name, received: money(p.amount) })),
+        }),
+        ...(detail && {
+          payments: report.records.map((r) => ({
+            date: r.date,
+            party: r.partyName,
+            amount: money(r.amount),
+            method: r.method,
+          })),
+        }),
       };
     },
   },
@@ -444,9 +479,9 @@ const readTools = [
       "Money paid to suppliers in a period, by payment date — the same as the Paid report. Includes party cheques passed on to suppliers. Salaries and other factory expenses are not in it: use get_expense_summary for those.",
     input_schema: {
       type: "object",
-      properties: { ...DATE_RANGE_PROPS, supplierName: { type: "string" } },
+      properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP, supplierName: { type: "string" } },
     },
-    async run({ dateFrom, dateTo, supplierName }) {
+    async run({ detail, dateFrom, dateTo, supplierName }) {
       let supplierId;
       if (supplierName) {
         const found = await need("supplier", supplierName);
@@ -458,9 +493,18 @@ const readTools = [
         period: report.period,
         totalPaid: money(report.totals.totalPaid),
         paymentCount: report.records.length,
-        suppliers: report.bySupplier
-          .slice(0, ROWS)
-          .map((s) => ({ supplier: s.name, paid: money(s.amount) })),
+        ...(detail && {
+          suppliers: report.bySupplier
+            .map((s) => ({ supplier: s.name, paid: money(s.amount) })),
+        }),
+        ...(detail && {
+          payments: report.records.map((r) => ({
+            date: r.date,
+            supplier: r.partyName,
+            amount: money(r.amount),
+            method: r.method,
+          })),
+        }),
       };
     },
   },
@@ -472,9 +516,9 @@ const readTools = [
       "Production for a period — batches run, material consumed, pieces produced, waste.",
     input_schema: {
       type: "object",
-      properties: { ...DATE_RANGE_PROPS, family: { enum: ["hub", "drum", "other"] } },
+      properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP, family: { enum: ["hub", "drum", "other"] } },
     },
-    async run({ dateFrom, dateTo, family }) {
+    async run({ detail, dateFrom, dateTo, family }) {
       const report = await productionService.getReport({ dateFrom, dateTo, family });
       const t = report.totals || {};
       return {
@@ -487,11 +531,13 @@ const readTools = [
         piecesProduced: t.finishedUnits ?? t.goodUnits,
         brokenUnits: t.brokenUnits,
         lossRate: t.lossRate,
-        byProduct: (report.byProduct || []).slice(0, ROWS).map((p) => ({
-          product: p.name,
-          family: p.family,
-          pieces: p.finishedUnits ?? p.goodUnits ?? 0,
-        })),
+        ...(detail && {
+          byProduct: (report.byProduct || []).map((p) => ({
+            product: p.name,
+            family: p.family,
+            pieces: p.finishedUnits ?? p.goodUnits ?? 0,
+          })),
+        }),
       };
     },
   },
@@ -710,17 +756,18 @@ const readTools = [
     kind: "read",
     description:
       "Factory expenses for a period, broken down by category, with the total operating cost.",
-    input_schema: { type: "object", properties: { ...DATE_RANGE_PROPS } },
-    async run({ dateFrom, dateTo }) {
+    input_schema: { type: "object", properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP } },
+    async run({ detail, dateFrom, dateTo }) {
       const report = await expenseService.getCostReport({ dateFrom, dateTo });
       return {
         period: { from: dateFrom || null, to: dateTo || null },
         totalOperatingCost: money(report.totals?.totalOperatingCost),
         expenseCount: report.totals?.expenseCount,
-        byCategory: (report.byCategory || [])
-          .filter((c) => c.amount > 0)
-          .slice(0, 20)
-          .map((c) => ({ category: c.label, amount: money(c.amount), entries: c.count })),
+        ...(detail && {
+          byCategory: (report.byCategory || [])
+            .filter((c) => c.amount > 0)
+            .map((c) => ({ category: c.label, amount: money(c.amount), entries: c.count })),
+        }),
       };
     },
   },
@@ -776,10 +823,11 @@ const readTools = [
       type: "object",
       properties: {
         ...DATE_RANGE_PROPS,
+        ...DETAIL_PROP,
         scope: { enum: ["hub", "drum", "common"] },
       },
     },
-    async run({ dateFrom, dateTo, scope }) {
+    async run({ detail, dateFrom, dateTo, scope }) {
       const { payments, salaryPeriod } = await workerService.listPayments({
         dateFrom,
         dateTo,
@@ -807,7 +855,9 @@ const readTools = [
           : { from: null, to: null, note: "all time" },
         workerCount: rows.length,
         totalPaid: money(rows.reduce((sum, r) => sum + r.total, 0)),
-        byWorker: rows.map((r) => ({ ...r, total: money(r.total) })),
+        ...(detail && {
+          byWorker: rows.map((r) => ({ ...r, total: money(r.total) })),
+        }),
       };
     },
   },
