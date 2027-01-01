@@ -180,6 +180,11 @@ export default function PartyGroupDetailPage() {
                 <PartyPendingByMonth
                   key={`${dateFrom}|${dateTo}`}
                   snapshot={groupPending}
+                  parties={partySnapshots.map(({ party, snapshot }) => ({
+                    ...snapshot,
+                    id: party._id,
+                    name: party.name,
+                  }))}
                   dateFrom={dateFrom}
                   dateTo={dateTo}
                 />

@@ -13,7 +13,7 @@ export function PendingChange({ totals }: { totals: PartySummaryTotals }) {
   const Arrow = change > 0 ? ArrowUp : ArrowDown;
   return (
     <span
-      className={`inline-flex items-center justify-end gap-1 ${
+      className={`font-data inline-flex items-center justify-end gap-1 ${
         change > 0 ? "text-destructive" : "text-emerald-600"
       }`}
     >

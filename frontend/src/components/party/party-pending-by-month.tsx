@@ -5,6 +5,7 @@ import Link from "next/link";
 import { formatDate, formatMoney } from "@/lib/materials-api";
 import { formatMonthLabel, type PeriodPending } from "@/lib/party-pending";
 import { useI18n } from "@/hooks/use-i18n";
+import { PartyKhataGroups, type PartyKhata } from "@/components/party/party-khata-groups";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -19,8 +20,11 @@ import {
 export function PartyPendingByMonth({
   snapshot,
   dateFrom,
+  parties,
 }: {
   snapshot: PeriodPending;
+  /** For a group: one row per party, opening to show its entries. */
+  parties?: PartyKhata[];
   dateFrom: string;
   dateTo: string;
 }) {
@@ -91,40 +95,44 @@ export function PartyPendingByMonth({
         placeholder={t("common.search")}
         className="sm:max-w-56"
       />
-      <div className="overflow-hidden rounded-lg border">
-        <Table containerClassName="max-h-[32rem] overflow-auto">
-          <TableHeader className="sticky top-0 z-30 bg-card shadow-[0_1px_0_var(--border)]">
-            <TableRow>
-              <TableHead>{t("common.date")}</TableHead>
-              {showParty ? <TableHead>{t("recvReports.col.party")}</TableHead> : null}
-              <TableHead>{t("recvReports.col.reference")}</TableHead>
-              <TableHead className="text-right">{t("recvReports.sum.billed")}</TableHead>
-              <TableHead className="text-right">{t("recvReports.sum.received")}</TableHead>
-              <TableHead className="text-right">{t("recvReports.col.balance")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {lines.map((l) => (
-              <TableRow key={l.id}>
-                <TableCell className="font-data text-sm">{formatDate(l.date)}</TableCell>
-                {showParty ? <TableCell className="text-sm">{l.partyName}</TableCell> : null}
-                <TableCell className="text-sm whitespace-normal">
-                  {l.href ? (
-                    <Link href={l.href} className="text-primary hover:underline">
-                      {l.label}
-                    </Link>
-                  ) : (
-                    l.label
-                  )}
-                </TableCell>
-                <TableCell className={money}>{l.debit ? formatMoney(l.debit) : ""}</TableCell>
-                <TableCell className={money}>{l.credit ? formatMoney(l.credit) : ""}</TableCell>
-                <TableCell className={`${money} font-semibold`}>{formatMoney(l.balance)}</TableCell>
+      {parties ? (
+        <PartyKhataGroups parties={parties} query={query} showOpening={Boolean(dateFrom)} />
+      ) : (
+        <div className="overflow-hidden rounded-lg border">
+          <Table containerClassName="max-h-[32rem] overflow-auto">
+            <TableHeader className="sticky top-0 z-30 bg-card shadow-[0_1px_0_var(--border)]">
+              <TableRow>
+                <TableHead>{t("common.date")}</TableHead>
+                {showParty ? <TableHead>{t("recvReports.col.party")}</TableHead> : null}
+                <TableHead>{t("recvReports.col.reference")}</TableHead>
+                <TableHead className="text-right">{t("recvReports.sum.billed")}</TableHead>
+                <TableHead className="text-right">{t("recvReports.sum.received")}</TableHead>
+                <TableHead className="text-right">{t("recvReports.col.balance")}</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+            </TableHeader>
+            <TableBody>
+              {lines.map((l) => (
+                <TableRow key={l.id}>
+                  <TableCell className="font-data text-sm">{formatDate(l.date)}</TableCell>
+                  {showParty ? <TableCell className="text-sm">{l.partyName}</TableCell> : null}
+                  <TableCell className="text-sm whitespace-normal">
+                    {l.href ? (
+                      <Link href={l.href} className="text-primary hover:underline">
+                        {l.label}
+                      </Link>
+                    ) : (
+                      l.label
+                    )}
+                  </TableCell>
+                  <TableCell className={money}>{l.debit ? formatMoney(l.debit) : ""}</TableCell>
+                  <TableCell className={money}>{l.credit ? formatMoney(l.credit) : ""}</TableCell>
+                  <TableCell className={`${money} font-semibold`}>{formatMoney(l.balance)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
     </div>
   );
 }

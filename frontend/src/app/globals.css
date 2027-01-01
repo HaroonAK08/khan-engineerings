@@ -212,6 +212,19 @@
   }
 }
 
+/* Everything in a table is a little bold: names, dates, notes and headings.
+   Figures (.font-data, below) stay the boldest. */
+table th,
+table td {
+  font-weight: 600;
+}
+
+/* Figures are bold so they are easy to read. Outside the layers, so a lighter
+   font-medium on the same element cannot thin them again. Size is unchanged. */
+.font-data {
+  font-weight: 700;
+}
+
 /*
   Low-vision readability floor.
   Tailwind's text-xs/sm and many compact h-8 controls are too small
