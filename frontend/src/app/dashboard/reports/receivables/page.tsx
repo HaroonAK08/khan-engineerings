@@ -6,7 +6,11 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { ReportsSubnav } from "@/components/layout/reports-subnav";
 import { ExportButtons } from "@/components/reports/export-buttons";
-import { PartySummaryCard } from "@/components/reports/party-summary-card";
+import {
+  matchesChange,
+  PartySummaryCard,
+  type ChangeFilter,
+} from "@/components/reports/party-summary-card";
 import { KhataTable } from "@/components/reports/khata-table";
 import { KhataStats } from "@/components/reports/khata-stats";
 import {
@@ -51,6 +55,7 @@ export default function ReceivablesReportPage() {
   const [groupId, setGroupId] = useState("");
   const [partyId, setPartyId] = useState("");
   const [view, setView] = useState<ReportViewMode>("party");
+  const [change, setChange] = useState<ChangeFilter>("all");
   const [groups, setGroups] = useState<PartyGroup[]>([]);
   const [exporting, setExporting] = useState<"pdf" | null>(null);
 
@@ -185,14 +190,36 @@ export default function ReceivablesReportPage() {
         </div>
       </div>
 
-      <ReportViewToggle
-        value={view}
-        onChange={(next) => {
-          setPartyId("");
-          if (next === "group") setGroupId("");
-          setView(next);
-        }}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <ReportViewToggle
+          value={view}
+          onChange={(next) => {
+            setPartyId("");
+            if (next === "group") setGroupId("");
+            setView(next);
+          }}
+        />
+        {/* Up or down is measured from a start date, so it needs one. */}
+        {view === "party" && !drilledParty && dateFrom ? (
+          <div className="flex flex-wrap gap-2">
+            {(["all", "up", "down"] as const).map((id) => (
+              <Button
+                key={id}
+                type="button"
+                size="sm"
+                variant={change === id ? "default" : "outline"}
+                aria-pressed={change === id}
+                onClick={() => setChange(id)}
+              >
+                {t(`recvReports.change.${id}` as MessageKey)}
+                {report?.summary
+                  ? ` (${report.summary.rows.filter((r) => matchesChange(r, id)).length})`
+                  : ""}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+      </div>
 
       {drilledGroup && view === "party" ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -381,6 +408,7 @@ export default function ReceivablesReportPage() {
             <PartySummaryCard
               summary={report.summary}
               showOpening={Boolean(dateFrom)}
+              filter={dateFrom ? change : "all"}
               onOpen={openParty}
             />
           ) : null}

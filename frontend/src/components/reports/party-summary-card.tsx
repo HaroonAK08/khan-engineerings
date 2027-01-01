@@ -15,14 +15,26 @@ import {
 } from "@/components/ui/table";
 import { useI18n } from "@/hooks/use-i18n";
 
+export type ChangeFilter = "all" | "up" | "down";
+
+type Row = NonNullable<ReceivablesReport["summary"]>["rows"][number];
+
+/** Whether what a party owes went up, went down, or either, over the dates. */
+export function matchesChange(row: Row, filter: ChangeFilter) {
+  const change = Math.round((row.left - row.opening) * 100) / 100;
+  return filter === "all" || (filter === "up" ? change > 0 : change < 0);
+}
+
 export function PartySummaryCard({
   summary,
   showOpening,
   onOpen,
+  filter = "all",
 }: {
   summary: NonNullable<ReceivablesReport["summary"]>;
   showOpening: boolean;
   onOpen: (party: { partyId: string }) => void;
+  filter?: ChangeFilter;
 }) {
   const { t } = useI18n();
   const columns = [
@@ -32,6 +44,20 @@ export function PartySummaryCard({
     { key: "credits", label: t("recvReports.sum.credits") } as const,
     { key: "left", label: t("recvReports.sum.left") } as const,
   ];
+  const rows = summary.rows.filter((r) => matchesChange(r, filter));
+  const sum = (key: "opening" | "billed" | "received" | "credits" | "left") =>
+    Math.round(rows.reduce((s, r) => s + r[key], 0) * 100) / 100;
+  // The total row adds up only the parties shown.
+  const totals =
+    filter === "all"
+      ? summary.totals
+      : {
+          opening: sum("opening"),
+          billed: sum("billed"),
+          received: sum("received"),
+          credits: sum("credits"),
+          left: sum("left"),
+        };
 
   return (
     <Card>
@@ -55,7 +81,14 @@ export function PartySummaryCard({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {summary.rows.map((r) => (
+            {rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns.length + 2} className="text-muted-foreground">
+                  {t("recvReports.empty")}
+                </TableCell>
+              </TableRow>
+            ) : null}
+            {rows.map((r) => (
               <TableRow key={r.partyId} className="cursor-pointer" onClick={() => onOpen(r)}>
                 <TableCell className="font-medium text-primary">
                   <button type="button" className="underline-offset-2 hover:underline">
@@ -80,12 +113,12 @@ export function PartySummaryCard({
               <TableCell className="font-medium">{t("recvReports.grandTotal")}</TableCell>
               {columns.map((c) => (
                 <TableCell key={c.key} className="font-data text-right text-sm font-medium">
-                  {formatMoney(summary.totals[c.key])}
+                  {formatMoney(totals[c.key])}
                 </TableCell>
               ))}
               {showOpening ? (
                 <TableCell className="font-data text-right text-sm font-medium">
-                  <PendingChange totals={summary.totals} />
+                  <PendingChange totals={totals} />
                 </TableCell>
               ) : null}
             </TableRow>

@@ -1,9 +1,10 @@
 "use client";
 
+import { useSidebar } from "@/hooks/use-sidebar";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/hooks/use-i18n";
@@ -250,12 +251,38 @@ export function SidebarBrand() {
 }
 
 export function Sidebar() {
+  const { hidden, toggle } = useSidebar();
+  const { t } = useI18n();
+  const Arrow = hidden ? ChevronRight : ChevronLeft;
+  const label = hidden ? t("topbar.showMenu") : t("topbar.hideMenu");
   return (
-    <aside className="hidden h-svh w-52 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground shadow-[4px_0_24px_-12px_rgba(0,0,0,0.08)] md:flex lg:w-56">
-      <SidebarBrand />
-      <SidebarNav />
-      <div className="border-t border-sidebar-border px-3 py-3">
-      </div>
-    </aside>
+    <>
+      {/* Kept mounted while closed, so open sections are still open on return. */}
+      <aside
+        className={cn(
+          "hidden h-svh w-52 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground shadow-[4px_0_24px_-12px_rgba(0,0,0,0.08)] lg:w-56",
+          !hidden && "md:flex"
+        )}
+      >
+        <SidebarBrand />
+        <SidebarNav />
+        <div className="border-t border-sidebar-border px-3 py-3">
+        </div>
+      </aside>
+      {/* The same switch as in the top bar, on the menu's edge where it is easy to reach. */}
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={label}
+        title={label}
+        aria-expanded={!hidden}
+        className={cn(
+          "fixed top-1/2 z-40 hidden h-16 w-6 -translate-y-1/2 items-center justify-center rounded-e-lg bg-primary text-primary-foreground shadow-md md:flex print:hidden",
+          hidden ? "start-0" : "start-52 lg:start-56"
+        )}
+      >
+        <Arrow className="size-5 rtl:-scale-x-100" />
+      </button>
+    </>
   );
 }

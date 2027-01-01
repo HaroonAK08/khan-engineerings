@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Menu, Settings, UserRound } from "lucide-react";
+import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, UserRound } from "lucide-react";
+import { useSidebar } from "@/hooks/use-sidebar";
 import { ChequePromiseDueBell } from "@/components/party/cheque-promise-due-bell";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -74,6 +75,8 @@ export function Topbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { t, isUrdu } = useI18n();
+  const sidebar = useSidebar();
+  const SidebarIcon = sidebar.hidden ? PanelLeftOpen : PanelLeftClose;
   const user = useAuthStore((s) => s.user);
   const clear = useAuthStore((s) => s.clear);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -104,6 +107,16 @@ export function Topbar() {
           aria-label={t("topbar.openNav")}
         >
           <Menu className="size-5" />
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="hidden shrink-0 gap-1.5 border-primary text-primary md:inline-flex"
+          onClick={sidebar.toggle}
+          aria-expanded={!sidebar.hidden}
+        >
+          <SidebarIcon className="size-5 rtl:-scale-x-100" />
+          {sidebar.hidden ? t("topbar.showMenu") : t("topbar.hideMenu")}
         </Button>
         <div className="min-w-0">
           <h2 className="text-nameplate truncate text-xl leading-snug">
