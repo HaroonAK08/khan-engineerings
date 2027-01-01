@@ -182,15 +182,42 @@ export type PartySummaryTotals = {
 export type PayablesReport = {
   period: { from: string | null; to: string | null };
   totals: {
+    opening: number;
+    billed: number;
+    totalPaid: number;
+    credits: number;
     totalPayable: number;
-    /** Sum of every supplier payment in the period. Absent on older backends. */
-    totalPaid?: number;
-    paymentCount?: number;
+    totalAdvance: number;
+    paymentCount: number;
     supplierCount: number;
     recordCount: number;
   };
-  bySupplier: MoneyPartyRollup[];
-  records: MoneyRecord[];
+  bySupplier: {
+    partyId: string;
+    name: string;
+    phone: string;
+    opening: number;
+    billed: number;
+    paid: number;
+    credits: number;
+    balance: number;
+    recordCount: number;
+  }[];
+  /** Khata lines, newest first. */
+  records: {
+    id: string;
+    type: "purchase" | "previous_pending" | "payment" | "return";
+    date: string;
+    reference: string;
+    materialType: string;
+    discountAmount: number;
+    debit: number;
+    credit: number;
+    balance: number;
+    partyId: string;
+    partyName: string;
+    href: string;
+  }[];
 };
 
 export async function getReceivablesReport(

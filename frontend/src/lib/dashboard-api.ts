@@ -17,7 +17,6 @@ export type DashboardKpis = {
   productionToday: number;
   productionTodayBatches: number;
   expensesToday: number;
-  pendingOrders: number;
   lowStockCount: number;
 };
 
@@ -30,15 +29,11 @@ export type DashboardData = {
     profit: Array<{ label: string; value: number }>;
     production: Array<{ label: string; goodUnits: number; batches: number; netKg: number }>;
   };
+  /** Parties who owe the most now (khata balance). */
   outstanding: Array<{
-    orderId: string;
-    orderNo: string;
-    invoiceNo: string;
-    customer: string;
-    customerId?: string;
+    customerId: string;
+    name: string;
     balance: number;
-    paymentStatus: string;
-    dueDate?: string | null;
   }>;
   lowStock: {
     count: number;
@@ -61,7 +56,6 @@ export type DashboardData = {
     name: string;
     orderCount: number;
     totalSales: number;
-    outstanding: number;
   }>;
   topSuppliers: Array<{
     supplierId: string;

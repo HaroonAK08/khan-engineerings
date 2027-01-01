@@ -154,7 +154,7 @@ const writeTools = [
     name: "record_customer_payment",
     kind: "write",
     description:
-      "Record money received from a party. Payments are not attached to a single builty — the system allocates each payment to this month's builties first, then older ones, then previous pending. Use this for cash, bank, cheque or online receipts.",
+      "Record money received from a party. Payments are not attached to a single builty: each one comes off the party's total balance. Use this for cash, bank, cheque or online receipts.",
     input_schema: {
       type: "object",
       properties: {
@@ -201,7 +201,7 @@ const writeTools = [
             { label: "Balance before", value: rs(balance) },
             { label: "Balance after", value: rs(balance - amount - discount) },
           ],
-          note: "The payment will be allocated automatically across unpaid builties.",
+          note: "The payment comes off the party's total balance.",
         },
       };
     },
@@ -2190,7 +2190,7 @@ const writeTools = [
               { label: "Total", value: rs(b.totalAmount) },
               { label: "Lines", value: String((b.items || []).length) },
             ],
-            note: "Stock goes back, the invoice leaves the party's ledger, and payments are re-allocated. This cannot be undone.",
+            note: "Stock goes back, the invoice leaves the party's ledger, and any money received stays on the party's balance. This cannot be undone.",
           },
         };
       }

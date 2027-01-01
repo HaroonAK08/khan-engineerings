@@ -217,7 +217,6 @@ async function getDashboard() {
     productionMonth,
     expensesTodayBatch,
     expensesTodayManual,
-    pendingOrders,
     monthlyFinance,
     productionChart,
     activity,
@@ -242,7 +241,6 @@ async function getDashboard() {
       { type: "expense", entryDate: { $gte: today.from, $lte: today.to } },
       "amount"
     ),
-    Builty.countDocuments({ paymentStatus: { $in: ["unpaid", "partial"] } }),
     financeService.getMonthly({ months: 6 }),
     productionSeries(6),
     recentActivity(14),
@@ -272,7 +270,6 @@ async function getDashboard() {
       productionToday: productionToday.totals?.goodUnits ?? 0,
       productionTodayBatches: productionToday.totals?.batchCount ?? 0,
       expensesToday,
-      pendingOrders,
       lowStockCount: alerts.count,
     },
     charts: {
@@ -281,7 +278,10 @@ async function getDashboard() {
       profit: months.map((m) => ({ label: m.label, value: m.netProfit })),
       production: productionChart,
     },
-    outstanding: (salesReport.outstanding || []).slice(0, 8),
+    // Who owes the most right now, from each party's khata.
+    outstanding: receivables.byParty
+      .slice(0, 8)
+      .map((p) => ({ customerId: p.partyId, name: p.name, balance: p.balance })),
     lowStock: {
       count: alerts.count,
       raw: alerts.raw,

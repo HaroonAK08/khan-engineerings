@@ -105,7 +105,6 @@ export type PurchaseReport = {
     totalSpend: number;
     totalDiscount?: number;
     totalPaid?: number;
-    paidKg?: number;
     purchaseCount: number;
     avgRate: number;
     supplierCount?: number;
@@ -157,8 +156,6 @@ export type PurchaseReport = {
     totalKg: number;
     totalSpend: number;
     totalDiscount?: number;
-    totalPaid?: number;
-    paidKg?: number;
     purchaseCount: number;
     avgRate: number;
   }>;

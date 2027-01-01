@@ -724,7 +724,6 @@ async function getCustomerRevenue(query = {}) {
       $group: {
         _id: "$customer",
         revenue: { $sum: "$totalAmount" },
-        paid: { $sum: "$amountPaid" },
         orderCount: { $sum: 1 },
       },
     },
@@ -757,7 +756,6 @@ async function getCustomerRevenue(query = {}) {
       customerId: row._id,
       name: row.customer?.name || "Unknown",
       revenue: roundMoney(row.revenue),
-      paid: roundMoney(row.paid),
       cashCollected: roundMoney(payMap[String(row._id)] || 0),
       orderCount: row.orderCount,
     })),

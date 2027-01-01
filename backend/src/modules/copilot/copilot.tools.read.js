@@ -331,6 +331,14 @@ const readTools = [
       return {
         period: report.period,
         totalReceivable: money(report.totals.totalReceivable),
+        advanceHeld: money(report.totals.totalAdvance),
+        // Only with a start date: what was already pending, then what moved in the dates.
+        ...(dateFrom && {
+          pendingBefore: money(report.summary.totals.opening),
+          billedInPeriod: money(report.summary.totals.billed),
+          receivedInPeriod: money(report.summary.totals.received),
+          returnsAndDiscounts: money(report.summary.totals.credits),
+        }),
         partyCount: report.totals.partyCount,
         ...(detail && {
           topParties: report.byParty
@@ -347,13 +355,19 @@ const readTools = [
     input_schema: { type: "object", properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP } },
     async run({ detail, dateFrom, dateTo }) {
       const report = await reportsService.getPayablesReport({ dateFrom, dateTo });
-      const rows = report.bySupplier || report.records || [];
+      const rows = report.bySupplier.filter((s) => s.balance > 0).sort((a, b) => b.balance - a.balance);
       return {
         period: report.period,
-        totalPayable: money(report.totals?.totalPayable),
+        totalPayable: money(report.totals.totalPayable),
+        advancePaid: money(report.totals.totalAdvance),
+        ...(dateFrom && {
+          pendingBefore: money(report.totals.opening),
+          billedInPeriod: money(report.totals.billed),
+          paidInPeriod: money(report.totals.totalPaid),
+        }),
         ...(detail && {
           topSuppliers: rows
-            .map((s) => ({ supplier: s.name || s.supplier, balance: money(s.balance) })),
+            .map((s) => ({ supplier: s.name, balance: money(s.balance) })),
         }),
       };
     },
@@ -389,7 +403,7 @@ const readTools = [
     name: "get_sales_summary",
     kind: "read",
     description:
-      "Sales totals for a period — builty count, net sales after returns, and money received in the period, with top parties. moneyReceivedInPeriod is the answer to 'how much did we receive'. paidSoFarOnTheseOrders is a different figure: how much of these orders has been paid, on any date.",
+      "Sales totals for a period — builty count, net sales after returns, and money received in the period, with top parties. moneyReceivedInPeriod is the answer to 'how much did we receive'. Money is never tied to a particular builty; for what a party still owes, use the receivables tool.",
     input_schema: {
       type: "object",
       properties: { ...DATE_RANGE_PROPS, ...DETAIL_PROP, partyName: { type: "string" } },
@@ -410,15 +424,12 @@ const readTools = [
         salesBeforeReturns: money(t.grossSales),
         returns: money(t.salesReturns),
         moneyReceivedInPeriod: money(t.moneyReceived),
-        paidSoFarOnTheseOrders: money(t.totalPaid),
-        stillUnpaidOnTheseOrders: money(t.outstanding),
         hubUnits: t.hubUnits,
         drumUnits: t.drumUnits,
         ...(detail && {
           topParties: (report.topCustomers || []).map((p) => ({
             party: p.name,
             salesBeforeReturns: money(p.totalSales),
-            stillUnpaidOnTheseOrders: money(p.outstanding),
           })),
         }),
         ...(detail && {
@@ -427,7 +438,6 @@ const readTools = [
             date: r.orderDate,
             party: r.customer,
             amount: money(r.totalAmount),
-            unpaid: money(r.balance),
           })),
         }),
       };
@@ -591,18 +601,17 @@ const readTools = [
     name: "find_builty",
     kind: "read",
     description:
-      "Look up builties by number, bill number, party, date range or payment status. Use for 'show builty 2024/3', 'unpaid builties', 'what did we send to X last week'.",
+      "Look up builties by number, bill number, party or date range. Use for 'show builty 2024/3', 'what did we send to X last week'.",
     input_schema: {
       type: "object",
       properties: {
         query: { type: "string", description: "Builty number or bill number" },
         partyName: { type: "string" },
-        paymentStatus: { enum: ["unpaid", "partial", "paid"] },
         ...DATE_RANGE_PROPS,
         limit: { type: "number" },
       },
     },
-    async run({ query, partyName, paymentStatus, dateFrom, dateTo, limit }) {
+    async run({ query, partyName, dateFrom, dateTo, limit }) {
       let customer;
       if (partyName) {
         const found = await need("party", partyName);
@@ -613,7 +622,6 @@ const readTools = [
       const { rows, page } = await builtyService.listBuilties({
         q: query,
         customer,
-        paymentStatus,
         dateFrom,
         dateTo,
         limit: take,
@@ -628,9 +636,6 @@ const readTools = [
           party: b.customer?.name || "",
           items: b.itemDetails,
           total: money(b.totalAmount),
-          paid: money(b.amountPaid),
-          balance: money(b.balance),
-          status: b.paymentStatus,
         })),
       };
     },
@@ -1104,9 +1109,6 @@ const readTools = [
         })),
         discount: money(builty.discountAmount),
         total: money(builty.totalAmount),
-        paid: money(builty.amountPaid),
-        balance: money(builty.balance),
-        status: builty.paymentStatus,
         payments: (payments || []).map((p) => ({
           date: p.paymentDate,
           amount: money(p.amount),

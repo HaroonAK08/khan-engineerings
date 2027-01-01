@@ -149,7 +149,7 @@ async function removeDuplicateOrder(builtyId) {
   if (await Claim.exists({ builty: builtyId, status: { $ne: "cancelled" } })) {
     throw httpError("This order has a claim. Delete or cancel the claim first", 409);
   }
-  await builtyService.removeBuilty(builtyId, { allowPaid: true });
+  await builtyService.removeBuilty(builtyId);
 }
 
 module.exports = { getWarnings, hide, unhide, movePayment, removePayment, removeDuplicateOrder };

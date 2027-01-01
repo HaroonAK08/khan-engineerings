@@ -199,11 +199,8 @@ export type SalesReport = {
     salesReturns?: number;
     grossUnits?: number;
     returnedUnits?: number;
-    /** Paid so far on these orders, on any date. */
-    totalPaid: number;
     /** Money that came in during the period. */
     moneyReceived?: number;
-    outstanding: number;
     hubUnits?: number;
     drumUnits?: number;
     otherUnits?: number;
@@ -225,25 +222,6 @@ export type SalesReport = {
     orderDate: string;
     dueDate?: string | null;
     totalAmount: number;
-    amountPaid: number;
-    balance: number;
-    paymentStatus: string;
-    href?: string;
-  }>;
-  outstanding: Array<{
-    orderId: string;
-    orderNo: string;
-    billNo?: string;
-    invoiceNo: string;
-    customer: string;
-    customerId?: string;
-    groupId?: string;
-    orderDate: string;
-    dueDate?: string | null;
-    totalAmount: number;
-    amountPaid: number;
-    balance: number;
-    paymentStatus: string;
     href?: string;
   }>;
   topCustomers: Array<{
@@ -252,8 +230,6 @@ export type SalesReport = {
     groupId?: string;
     orderCount: number;
     totalSales: number;
-    totalPaid: number;
-    outstanding: number;
   }>;
   byGroup?: Array<{
     groupId: string;
@@ -261,8 +237,6 @@ export type SalesReport = {
     partyCount: number;
     orderCount: number;
     totalSales: number;
-    totalPaid: number;
-    outstanding: number;
   }>;
   byProduct?: Array<{
     productId: string;
@@ -271,12 +245,6 @@ export type SalesReport = {
     quantity: number;
     avgUnitPrice: number;
     revenue: number;
-  }>;
-  whoOwes: Array<{
-    customerId: string;
-    name: string;
-    balance: number;
-    invoices: number;
   }>;
 };
 
@@ -899,15 +867,6 @@ export function customerName(customer: Customer | string | null | undefined) {
   if (!customer) return "—";
   if (typeof customer === "string") return customer;
   return customer.name;
-}
-
-export function paymentStatusLabel(
-  status: string | null | undefined,
-  t: (key: "orders.unpaid" | "orders.partial" | "orders.paid") => string,
-) {
-  if (status === "paid") return t("orders.paid");
-  if (status === "partial") return t("orders.partial");
-  return t("orders.unpaid");
 }
 
 export function productName(product: BuiltyItem["product"] | null | undefined) {

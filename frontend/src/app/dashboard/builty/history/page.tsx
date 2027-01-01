@@ -18,11 +18,9 @@ import {
   customerName,
   deleteBuilty,
   listBuiltiesPage,
-  paymentStatusLabel,
   type BuiltyRow,
   type ListBuiltiesParams,
 } from "@/lib/sales-api";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -42,7 +40,6 @@ export default function BuiltyHistoryPage() {
   const { isChecked, setCheckedState } = useTallyChecks("builty-history");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -57,18 +54,17 @@ export default function BuiltyHistoryPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, paymentStatus]);
+  }, [dateFrom, dateTo]);
 
   const params: ListBuiltiesParams = useMemo(
     () => ({
       q: search || undefined,
-      paymentStatus: paymentStatus || undefined,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
       page,
       limit: pageSize,
     }),
-    [dateFrom, dateTo, page, pageSize, paymentStatus, search]
+    [dateFrom, dateTo, page, pageSize, search]
   );
   const query = useResource(
     queryKeys.builty.list(params),
@@ -125,16 +121,6 @@ export default function BuiltyHistoryPage() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
-              <select
-                className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm dark:bg-input/30"
-                value={paymentStatus}
-                onChange={(e) => setPaymentStatus(e.target.value)}
-              >
-                <option value="">{t("builty.allPayments")}</option>
-                <option value="unpaid">{t("orders.unpaid")}</option>
-                <option value="partial">{t("orders.partial")}</option>
-                <option value="paid">{t("orders.paid")}</option>
-              </select>
             </div>
             <DateRangeFilter showAll showToday />
           </div>
@@ -157,7 +143,6 @@ export default function BuiltyHistoryPage() {
                   <TableHead>{t("builty.col.customer")}</TableHead>
                   <TableHead>{t("builty.col.items")}</TableHead>
                   <TableHead className="text-right">{t("builty.col.total")}</TableHead>
-                  <TableHead>{t("orders.col.payment")}</TableHead>
                   <TableHead className="text-end">{t("cus.col.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -166,11 +151,7 @@ export default function BuiltyHistoryPage() {
                   <TableRow
                     key={row._id}
                     tabIndex={0}
-                    className={`cursor-pointer ${
-                      row.paymentStatus === "paid"
-                        ? "bg-emerald-50 hover:bg-emerald-50/90 dark:bg-emerald-950/40"
-                        : ""
-                    }`}
+                    className="cursor-pointer"
                     onClick={() => router.push(`/dashboard/builty/${row._id}`)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -210,11 +191,6 @@ export default function BuiltyHistoryPage() {
                     <TableCell className="font-data text-right text-xs whitespace-nowrap">
                       {formatMoney(row.totalAmount)}
                     </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className="font-data">
-                        {paymentStatusLabel(row.paymentStatus, t)}
-                      </Badge>
-                    </TableCell>
                     <TableCell
                       className="text-end"
                       onClick={(e) => e.stopPropagation()}
@@ -230,23 +206,21 @@ export default function BuiltyHistoryPage() {
                           <Pencil className="size-3.5" />
                           {t("common.edit")}
                         </Button>
-                        {row.paymentStatus === "unpaid" && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            className="gap-1"
-                            disabled={deletingId === row._id}
-                            onClick={() => void onDelete(row)}
-                          >
-                            {deletingId === row._id ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="size-3.5" />
-                            )}
-                            {t("common.delete")}
-                          </Button>
-                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          className="gap-1"
+                          disabled={deletingId === row._id}
+                          onClick={() => void onDelete(row)}
+                        >
+                          {deletingId === row._id ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-3.5" />
+                          )}
+                          {t("common.delete")}
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>

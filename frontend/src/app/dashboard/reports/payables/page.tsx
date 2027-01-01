@@ -18,10 +18,10 @@ import {
   type PayablesReport,
 } from "@/lib/reports-api";
 import { DateRangeFilter } from "@/components/date-range-filter";
+import { KhataStats } from "@/components/reports/khata-stats";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -29,7 +29,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -39,7 +38,7 @@ import { usePersistedDateRange } from "@/hooks/use-persisted-date-range";
 
 export default function PayablesReportPage() {
   const { t } = useI18n();
-  const { dateFrom, dateTo, hydrated, isAll } = usePersistedDateRange();
+  const { dateFrom, dateTo, hydrated } = usePersistedDateRange();
   const [view, setView] = useState<ReportViewMode>("party");
   const [exporting, setExporting] = useState<"pdf" | null>(null);
 
@@ -109,81 +108,24 @@ export default function PayablesReportPage() {
         </div>
       ) : (
         <>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-nameplate text-sm">
-                {t("payReports.overall")}
-              </CardTitle>
-              <CardDescription>
-                {isAll
-                  ? t("payReports.allDates")
-                  : `${dateFrom || "…"} → ${dateTo || "…"}`}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[
-                  {
-                    label: t("payReports.total"),
-                    value: formatMoney(report.totals.totalPayable),
-                    emphasize: true,
-                  },
-                  {
-                    label: t("payReports.paid"),
-                    value: formatMoney(report.totals.totalPaid || 0),
-                    paid: true,
-                    href: "/dashboard/reports/paid",
-                  },
-                  {
-                    label: t("payReports.suppliers"),
-                    value: String(report.totals.supplierCount),
-                  },
-                  {
-                    label: t("payReports.records"),
-                    value: String(report.totals.recordCount),
-                  },
-                ].map((s) => {
-                  const inner = (
-                  <div
-                    key={s.label}
-                    className={`rounded-lg border border-border/70 px-4 py-3${
-                      "href" in s
-                        ? " h-full cursor-pointer transition-colors hover:border-primary hover:bg-muted/40"
-                        : ""
-                    }`}
-                  >
-                    <p className="font-data text-[10px] tracking-wider text-muted-foreground uppercase">
-                      {s.label}
-                    </p>
-                    <p
-                      className={`font-data mt-1 text-xl ${
-                        "emphasize" in s && s.emphasize
-                          ? "text-destructive"
-                          : "paid" in s && s.paid
-                            ? "text-emerald-700 dark:text-emerald-400"
-                            : ""
-                      }`}
-                    >
-                      {s.value}
-                    </p>
-                  </div>
-                  );
-                  return "href" in s && s.href ? (
-                    <Link
-                      key={s.label}
-                      href={s.href}
-                      title={t("payReports.paidHint")}
-                      className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      {inner}
-                    </Link>
-                  ) : (
-                    inner
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
+          <KhataStats
+            totals={{
+              opening: report.totals.opening,
+              billed: report.totals.billed,
+              received: report.totals.totalPaid,
+              credits: report.totals.credits,
+              left: report.totals.totalPayable - report.totals.totalAdvance,
+            }}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+          />
+          <Link
+            href="/dashboard/reports/paid"
+            title={t("payReports.paidHint")}
+            className="text-sm text-primary hover:underline"
+          >
+            {t("payReports.paid")} →
+          </Link>
 
           {view === "party" ? (
             <>
@@ -198,42 +140,36 @@ export default function PayablesReportPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("payReports.col.supplier")}</TableHead>
-                        <TableHead className="text-right">
-                          {t("payReports.col.count")}
-                        </TableHead>
-                        <TableHead className="text-right">
-                          {t("payReports.partyTotal")}
-                        </TableHead>
+                        <TableHead className="text-right">{t("recvReports.sum.opening")}</TableHead>
+                        <TableHead className="text-right">{t("recvReports.sum.billed")}</TableHead>
+                        <TableHead className="text-right">{t("recvReports.sum.received")}</TableHead>
+                        <TableHead className="text-right">{t("recvReports.sum.credits")}</TableHead>
+                        <TableHead className="text-right">{t("recvReports.sum.left")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {report.bySupplier.length === 0 ? (
                         <TableRow>
-                          <TableCell
-                            colSpan={3}
-                            className="text-muted-foreground"
-                          >
+                          <TableCell colSpan={6} className="text-muted-foreground">
                             {t("payReports.empty")}
                           </TableCell>
                         </TableRow>
                       ) : (
                         report.bySupplier.map((s) => (
-                          <TableRow key={s.partyId || s.name}>
+                          <TableRow key={s.partyId}>
                             <TableCell>
-                              {s.partyId ? (
-                                <Link
-                                  href={`/dashboard/suppliers/${s.partyId}`}
-                                  className="hover:underline"
-                                >
-                                  {s.name}
-                                </Link>
-                              ) : (
-                                s.name
-                              )}
+                              <Link
+                                href={`/dashboard/suppliers/${s.partyId}`}
+                                className="hover:underline"
+                              >
+                                {s.name}
+                              </Link>
                             </TableCell>
-                            <TableCell className="font-data text-right text-xs">
-                              {s.recordCount}
-                            </TableCell>
+                            {[s.opening, s.billed, s.paid, s.credits].map((n, i) => (
+                              <TableCell key={i} className="font-data text-right text-xs">
+                                {formatMoney(n)}
+                              </TableCell>
+                            ))}
                             <TableCell className="font-data text-right text-xs text-destructive">
                               {formatMoney(s.balance)}
                             </TableCell>
@@ -241,21 +177,6 @@ export default function PayablesReportPage() {
                         ))
                       )}
                     </TableBody>
-                    {report.bySupplier.length > 0 ? (
-                      <TableFooter>
-                        <TableRow>
-                          <TableCell className="font-medium">
-                            {t("payReports.grandTotal")}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {report.totals.recordCount}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                            {formatMoney(report.totals.totalPayable)}
-                          </TableCell>
-                        </TableRow>
-                      </TableFooter>
-                    ) : null}
                   </Table>
                 </CardContent>
               </Card>
@@ -276,10 +197,10 @@ export default function PayablesReportPage() {
                         <TableHead>{t("payReports.col.material")}</TableHead>
                         <TableHead className="text-right">Discount</TableHead>
                         <TableHead className="text-right">
-                          {t("payReports.col.total")}
+                          {t("recvReports.sum.billed")}
                         </TableHead>
                         <TableHead className="text-right">
-                          {t("payReports.col.paid")}
+                          {t("recvReports.sum.received")}
                         </TableHead>
                         <TableHead className="text-right">
                           {t("payReports.col.balance")}
@@ -312,16 +233,16 @@ export default function PayablesReportPage() {
                             </TableCell>
                             <TableCell>{r.partyName}</TableCell>
                             <TableCell className="capitalize text-muted-foreground">
-                              {r.type === "previous_pending" ? "—" : r.materialType || "scrap"}
+                              {r.type === "purchase" ? r.materialType : "—"}
                             </TableCell>
                             <TableCell className="font-data text-right text-xs">
                               {formatMoney(r.discountAmount || 0)}
                             </TableCell>
                             <TableCell className="font-data text-right text-xs">
-                              {formatMoney(r.totalAmount)}
+                              {r.debit ? formatMoney(r.debit) : ""}
                             </TableCell>
                             <TableCell className="font-data text-right text-xs">
-                              {formatMoney(r.amountPaid)}
+                              {r.credit ? formatMoney(r.credit) : ""}
                             </TableCell>
                             <TableCell className="font-data text-right text-xs text-destructive">
                               {formatMoney(r.balance)}

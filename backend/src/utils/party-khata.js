@@ -1,10 +1,11 @@
 const { roundMoney, dayKey } = require("./allocate-payments");
 
-/** Money the party owes goes up for these, and down for everything else. */
-const DEBITS = new Set(["previous_pending", "builty"]);
+/** What is owed (to us by a party, by us to a supplier) goes up for these, down for the rest. */
+const DEBITS = new Set(["previous_pending", "builty", "purchase"]);
 const TOTAL_FIELD = {
   previous_pending: "billed",
   builty: "billed",
+  purchase: "billed",
   payment: "received",
   cheque: "received",
   return: "credits",

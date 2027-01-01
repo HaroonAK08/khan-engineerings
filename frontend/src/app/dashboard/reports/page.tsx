@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { FileDown, FileText, Loader2, Settings2 } from "lucide-react";
 import { apiError, formatDate, formatMoney, listSuppliers } from "@/lib/materials-api";
@@ -8,7 +9,6 @@ import {
   listBuilties,
   listCustomers,
   listPartyGroups,
-  paymentStatusLabel,
   type BuiltyRow,
   type PartyGroup,
 } from "@/lib/sales-api";
@@ -67,6 +67,9 @@ function previewSections(preview: CombinedReportPreview | null) {
     }));
   });
 }
+
+const RECEIVABLES_HREF = "/dashboard/reports/receivables";
+const TO_RECEIVE_LABELS = ["To receive", "لینا ہے"];
 
 function previewColumnLabel(column: string) {
   const labels: Record<string, string> = {
@@ -174,11 +177,9 @@ export default function ReportsHubPage() {
   const [suppliers, setSuppliers] = useState<Array<{ _id: string; name: string }>>([]);
   const [format, setFormat] = useState<"pdf" | "xlsx">("pdf");
   const [reportLanguage, setReportLanguage] = useState<"en" | "ur">("en");
-  const [summaryOnly, setSummaryOnly] = useState(false);
+  const [summaryOnly, setSummaryOnly] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [customModules, setCustomModules] = useState<ExportKind[]>(
-    COMBINED_REPORT_MODULES.map((m) => m.id)
-  );
+  const [customModules, setCustomModules] = useState<ExportKind[]>([]);
   const [preview, setPreview] = useState<CombinedReportPreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
 
@@ -322,7 +323,7 @@ export default function ReportsHubPage() {
   function openCustom(next: Audience = "party") {
     setMode("custom");
     setAudience(next);
-    setCustomModules(COMBINED_REPORT_MODULES.map((m) => m.id));
+    setCustomModules([]);
     setFormat("pdf");
   }
 
@@ -608,13 +609,8 @@ export default function ReportsHubPage() {
                               >
                                 <span className="font-medium">{row.builtyNo}</span>
                                 <span className="text-muted-foreground">
-                                  {` · ${formatDate(row.builtyDate)} · ${formatMoney(row.totalAmount)} · ${paymentStatusLabel(row.paymentStatus, t)}`}
+                                  {` · ${formatDate(row.builtyDate)} · ${formatMoney(row.totalAmount)}`}
                                 </span>
-                                {row.balance > 0 ? (
-                                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                                    {`${t("handout.remaining")} ${formatMoney(row.balance)}`}
-                                  </span>
-                                ) : null}
                               </button>
                             );
                           })}
@@ -912,7 +908,17 @@ export default function ReportsHubPage() {
                                   section.id.startsWith("conclusion-") && cellIndex === 1 && "text-right"
                                 )}
                               >
-                                {cell == null || cell === "" ? "—" : String(cell)}
+                                {cellIndex === 1 &&
+                                Array.isArray(row) &&
+                                TO_RECEIVE_LABELS.includes(String(row[0])) ? (
+                                  <Link href={RECEIVABLES_HREF} className="font-medium text-primary underline">
+                                    {String(cell)}
+                                  </Link>
+                                ) : cell == null || cell === "" ? (
+                                  "—"
+                                ) : (
+                                  String(cell)
+                                )}
                               </TableCell>
                             ))}
                           </TableRow>
@@ -921,6 +927,12 @@ export default function ReportsHubPage() {
                     </Table>
                   </div>
                 )}
+                {section.id === "receivables" ||
+                section.rows.some((r) => Array.isArray(r) && TO_RECEIVE_LABELS.includes(String(r[0]))) ? (
+                  <Link href={RECEIVABLES_HREF} className="text-sm font-medium text-primary hover:underline">
+                    See which party owes how much →
+                  </Link>
+                ) : null}
               </div>
             ))
           )}

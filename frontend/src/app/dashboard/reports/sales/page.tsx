@@ -17,7 +17,6 @@ import { apiError, formatDate, formatMoney } from "@/lib/materials-api";
 import {
   getSalesReport,
   listPartyGroups,
-  paymentStatusLabel,
   type PartyGroup,
   type SalesReport,
 } from "@/lib/sales-api";
@@ -428,16 +427,13 @@ export default function SalesReportsHubPage() {
                         <TableHead>{t("common.customer")}</TableHead>
                       ) : null}
                       <TableHead className="text-right">{t("orders.col.total")}</TableHead>
-                      <TableHead className="text-right">{t("salesReports.collected")}</TableHead>
-                      <TableHead className="text-right">{t("common.balance")}</TableHead>
-                      <TableHead>{t("orders.col.payment")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {records.length === 0 ? (
                       <TableRow>
                         <TableCell
-                          colSpan={drilledParty ? 7 : 8}
+                          colSpan={drilledParty ? 4 : 5}
                           className="text-muted-foreground"
                         >
                           {t("salesReportsHub.none")}
@@ -466,15 +462,6 @@ export default function SalesReportsHubPage() {
                           <TableCell className="font-data text-right text-xs">
                             {formatMoney(r.totalAmount)}
                           </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(r.amountPaid)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs text-destructive">
-                            {formatMoney(r.balance)}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {paymentStatusLabel(r.paymentStatus, t)}
-                          </TableCell>
                         </TableRow>
                       ))
                     )}
@@ -483,7 +470,7 @@ export default function SalesReportsHubPage() {
                     <TableFooter>
                       <TableRow>
                         <TableCell
-                          colSpan={drilledParty ? 4 : 5}
+                          colSpan={drilledParty ? 3 : 4}
                           className="font-medium"
                         >
                           {t("recvReports.grandTotal")}
@@ -491,13 +478,6 @@ export default function SalesReportsHubPage() {
                         <TableCell className="font-data text-right text-xs">
                           {formatMoney(report.totals.totalSales)}
                         </TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {formatMoney(report.totals.totalPaid)}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                          {formatMoney(report.totals.outstanding)}
-                        </TableCell>
-                        <TableCell />
                       </TableRow>
                     </TableFooter>
                   ) : null}
@@ -526,13 +506,12 @@ export default function SalesReportsHubPage() {
                       <TableHead className="text-right">{t("recvReports.parties")}</TableHead>
                       <TableHead className="text-right">{t("customerDetail.orders")}</TableHead>
                       <TableHead className="text-right">{t("salesReports.sales")}</TableHead>
-                      <TableHead className="text-right">{t("dash.outstanding")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {byGroup.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={5} className="text-muted-foreground">
+                        <TableCell colSpan={4} className="text-muted-foreground">
                           {t("salesReportsHub.none")}
                         </TableCell>
                       </TableRow>
@@ -562,9 +541,6 @@ export default function SalesReportsHubPage() {
                           <TableCell className="font-data text-right text-xs">
                             {formatMoney(g.totalSales)}
                           </TableCell>
-                          <TableCell className="font-data text-right text-xs text-destructive">
-                            {formatMoney(g.outstanding)}
-                          </TableCell>
                         </TableRow>
                       ))
                     )}
@@ -589,14 +565,12 @@ export default function SalesReportsHubPage() {
                       <TableHead>{t("common.customer")}</TableHead>
                       <TableHead className="text-right">{t("customerDetail.orders")}</TableHead>
                       <TableHead className="text-right">{t("salesReports.sales")}</TableHead>
-                      <TableHead className="text-right">{t("salesReports.collected")}</TableHead>
-                      <TableHead className="text-right">{t("dash.outstanding")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {report.topCustomers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={5} className="text-muted-foreground">
+                        <TableCell colSpan={3} className="text-muted-foreground">
                           {t("salesReportsHub.none")}
                         </TableCell>
                       </TableRow>
@@ -623,12 +597,6 @@ export default function SalesReportsHubPage() {
                           <TableCell className="font-data text-right text-xs">
                             {formatMoney(p.totalSales)}
                           </TableCell>
-                          <TableCell className="font-data text-right text-xs">
-                            {formatMoney(p.totalPaid)}
-                          </TableCell>
-                          <TableCell className="font-data text-right text-xs text-destructive">
-                            {formatMoney(p.outstanding)}
-                          </TableCell>
                         </TableRow>
                       ))
                     )}
@@ -642,12 +610,6 @@ export default function SalesReportsHubPage() {
                         </TableCell>
                         <TableCell className="font-data text-right text-xs">
                           {formatMoney(report.totals.totalSales)}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-xs">
-                          {formatMoney(report.totals.totalPaid)}
-                        </TableCell>
-                        <TableCell className="font-data text-right text-sm font-medium text-destructive">
-                          {formatMoney(report.totals.outstanding)}
                         </TableCell>
                       </TableRow>
                     </TableFooter>

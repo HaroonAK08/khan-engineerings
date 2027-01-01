@@ -1,6 +1,7 @@
 "use client";
 
 import { formatMoney } from "@/lib/materials-api";
+import { PendingChange } from "@/components/reports/khata-stats";
 import type { ReceivablesReport } from "@/lib/reports-api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -38,9 +39,9 @@ export function PartySummaryCard({
         <CardTitle className="text-nameplate text-sm">{t("recvReports.sum.title")}</CardTitle>
         <CardDescription>{t("recvReports.sum.hint")}</CardDescription>
       </CardHeader>
-      <CardContent className="max-h-[28rem] overflow-y-auto px-0">
-        <Table>
-          <TableHeader>
+      <CardContent className="px-0">
+        <Table containerClassName="max-h-[28rem] overflow-auto">
+          <TableHeader className="sticky top-0 z-30 bg-card shadow-[0_1px_0_var(--border)]">
             <TableRow>
               <TableHead>{t("recvReports.col.party")}</TableHead>
               {columns.map((c) => (
@@ -48,6 +49,9 @@ export function PartySummaryCard({
                   {c.label}
                 </TableHead>
               ))}
+              {showOpening ? (
+                <TableHead className="text-right">{t("recvReports.sum.change")}</TableHead>
+              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -63,6 +67,11 @@ export function PartySummaryCard({
                     {formatMoney(r[c.key])}
                   </TableCell>
                 ))}
+                {showOpening ? (
+                  <TableCell className="font-data text-right text-xs">
+                    <PendingChange totals={r} />
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>
@@ -74,6 +83,11 @@ export function PartySummaryCard({
                   {formatMoney(summary.totals[c.key])}
                 </TableCell>
               ))}
+              {showOpening ? (
+                <TableCell className="font-data text-right text-sm font-medium">
+                  <PendingChange totals={summary.totals} />
+                </TableCell>
+              ) : null}
             </TableRow>
           </TableFooter>
         </Table>

@@ -7,7 +7,6 @@ const {
   wantsConfirmDuplicate,
   sameDayDuplicateError,
 } = require("../../utils/sameDay");
-const { allocateThisMonthFirst } = require("../../utils/allocate-payments");
 const { memo } = require("../../utils/request-cache");
 
 function httpError(message, statusCode) {
@@ -727,7 +726,7 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
     avgRate: 0,
   };
   const bestRateSupplier = suppliers.length > 0 ? suppliers[0] : null;
-  const paid = await paidInPeriodByMaterial({ dateFrom, dateTo, supplier });
+  const paid = await paidInPeriod({ dateFrom, dateTo, supplier });
 
   return {
     period: { from: dateFrom || null, to: dateTo || null },
@@ -737,7 +736,6 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
       totalSpend: roundMoney(totals.totalSpend || 0),
       totalDiscount: roundMoney(totals.totalDiscount || 0),
       totalPaid: paid.total,
-      paidKg: paid.totalKg,
       purchaseCount: totals.purchaseCount || 0,
       avgRate: roundMoney(totals.avgRate || 0),
       supplierCount: byParty.length,
@@ -754,8 +752,6 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
         totalKg: Math.round((row?.totalKg || 0) * 1000) / 1000,
         totalSpend: roundMoney(row?.totalSpend || 0),
         totalDiscount: roundMoney(row?.totalDiscount || 0),
-        totalPaid: materialType === "daig" ? paid.daig : paid.scrap,
-        paidKg: materialType === "daig" ? paid.daigKg : paid.scrapKg,
         purchaseCount: row?.purchaseCount || 0,
         avgRate: roundMoney(row?.avgRate || 0),
       };
@@ -764,7 +760,7 @@ async function getReport({ dateFrom, dateTo, supplier, materialType } = {}) {
   };
 }
 
-async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
+async function paidInPeriod({ dateFrom, dateTo, supplier } = {}) {
   const mongoose = require("mongoose");
   const match = { type: "payment" };
   if (supplier) {
@@ -782,150 +778,12 @@ async function paidInPeriodByMaterial({ dateFrom, dateTo, supplier } = {}) {
     }
   }
 
-  const periodPayments = await LedgerEntry.find(match)
-    .select("supplier amount")
-    .lean();
-  const empty = {
-    scrap: 0,
-    daig: 0,
-    other: 0,
-    total: 0,
-    scrapKg: 0,
-    daigKg: 0,
-    totalKg: 0,
-  };
-  if (!periodPayments.length) return empty;
-
-  const periodIds = new Set(periodPayments.map((p) => String(p._id)));
-  const supplierIds = [
-    ...new Set(
-      periodPayments.map((p) => String(p.supplier || "")).filter(Boolean),
-    ),
-  ];
-  const supplierOids = supplierIds.map((id) => new mongoose.Types.ObjectId(id));
-
-  const [purchases, ledger] = await Promise.all([
-    Purchase.find({ supplier: { $in: supplierOids } })
-      .select(
-        "supplier materialType quantityKg totalAmount freightAmount discountAmount purchaseDate",
-      )
-      .lean(),
-    LedgerEntry.find({
-      supplier: { $in: supplierOids },
-      type: { $in: ["payment", "adjustment"] },
-    })
-      .select("supplier type amount signedAmount entryDate")
-      .lean(),
+  // Payments go against the supplier's total, so they are not split by material or kg.
+  const [paid] = await LedgerEntry.aggregate([
+    { $match: match },
+    { $group: { _id: null, total: { $sum: "$amount" } } },
   ]);
-
-  const purchasesBySupplier = new Map();
-  for (const purchase of purchases) {
-    const sid = String(purchase.supplier);
-    const list = purchasesBySupplier.get(sid) || [];
-    list.push(purchase);
-    purchasesBySupplier.set(sid, list);
-  }
-  const ledgerBySupplier = new Map();
-  for (const entry of ledger) {
-    const sid = String(entry.supplier);
-    const list = ledgerBySupplier.get(sid) || [];
-    list.push(entry);
-    ledgerBySupplier.set(sid, list);
-  }
-
-  const paid = { scrap: 0, daig: 0, other: 0 };
-  const paidKg = { scrap: 0, daig: 0 };
-
-  for (const sid of supplierIds) {
-    const supplierPurchases = purchasesBySupplier.get(sid) || [];
-    const entries = ledgerBySupplier.get(sid) || [];
-    const credits = [];
-    const adjustments = [];
-    for (const entry of entries) {
-      if (entry.type === "payment") {
-        credits.push({
-          id: String(entry._id),
-          date: entry.entryDate,
-          amount: entry.amount || 0,
-        });
-      } else if ((entry.signedAmount || 0) < 0) {
-        credits.push({
-          id: String(entry._id),
-          date: entry.entryDate,
-          amount: Math.abs(entry.signedAmount || 0),
-        });
-      } else if ((entry.signedAmount || 0) > 0) {
-        adjustments.push(entry);
-      }
-    }
-
-    const purchaseById = new Map(
-      supplierPurchases.map((purchase) => [String(purchase._id), purchase]),
-    );
-    const allocated = allocateThisMonthFirst(
-      [
-        ...supplierPurchases.map((purchase) => ({
-          id: String(purchase._id),
-          date: purchase.purchaseDate,
-          amount:
-            (purchase.totalAmount || 0) +
-            (purchase.freightAmount || 0) -
-            (purchase.discountAmount || 0),
-          kind: "invoice",
-        })),
-        ...adjustments.map((entry) => ({
-          id: String(entry._id),
-          date: entry.entryDate,
-          amount: entry.signedAmount || entry.amount || 0,
-          kind: "adjustment",
-        })),
-      ],
-      credits,
-    );
-
-    const appliedByPayment = new Map();
-    for (const app of allocated.applications || []) {
-      if (!periodIds.has(app.paymentId)) continue;
-      appliedByPayment.set(
-        app.paymentId,
-        roundMoney((appliedByPayment.get(app.paymentId) || 0) + app.amount),
-      );
-      const purchase = purchaseById.get(app.chargeId);
-      if (!purchase) {
-        paid.other += app.amount;
-        continue;
-      }
-      const mt = purchase.materialType === "daig" ? "daig" : "scrap";
-      paid[mt] += app.amount;
-      const qty = Number(purchase.quantityKg) || 0;
-      const payable =
-        (purchase.totalAmount || 0) +
-        (purchase.freightAmount || 0) -
-        (purchase.discountAmount || 0);
-      if (qty > 0 && payable > 0) {
-        paidKg[mt] += qty * (app.amount / payable);
-      }
-    }
-
-    for (const payment of periodPayments) {
-      if (String(payment.supplier || "") !== sid) continue;
-      const leftover = roundMoney(
-        (payment.amount || 0) -
-          (appliedByPayment.get(String(payment._id)) || 0),
-      );
-      if (leftover > 0.009) paid.other += leftover;
-    }
-  }
-
-  return {
-    scrap: roundMoney(paid.scrap),
-    daig: roundMoney(paid.daig),
-    other: roundMoney(paid.other),
-    total: roundMoney(paid.scrap + paid.daig + paid.other),
-    scrapKg: roundKg(paidKg.scrap),
-    daigKg: roundKg(paidKg.daig),
-    totalKg: roundKg(paidKg.scrap + paidKg.daig),
-  };
+  return { total: roundMoney(paid?.total || 0) };
 }
 
 module.exports = { create, list, getById, update, remove, getStock, getReport };

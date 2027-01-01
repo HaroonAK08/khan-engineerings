@@ -788,12 +788,9 @@ async function recordBuiltyPayment(id, data) {
 }
 
 /** Undo a builty: puts the goods back in stock and clears its ledger. */
-async function removeBuilty(id, { allowPaid = false } = {}) {
+async function removeBuilty(id) {
   const builty = await Builty.findById(id);
   if (!builty) throw httpError("Builty not found", 404);
-  if (!allowPaid && ((builty.amountPaid || 0) > 0 || builty.paymentStatus === "paid")) {
-    throw httpError("Cannot delete a paid builty.", 409);
-  }
 
   await inventoryService.deleteMovementsByRef("builty", builty._id);
   await inventoryService.deleteMovementsByRef("builty_edit", builty._id);
@@ -892,21 +889,16 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     }
   }
 
-  const outstandingMatch = { ...match, balance: { $gt: 0 } };
-
   // Money that came in during the period, whichever order it was for. Same as the Received report.
   const receivedMatch = {};
   if (match.customer) receivedMatch.customer = match.customer;
   if (match.builtyDate) receivedMatch.paymentDate = match.builtyDate;
 
-  const [allBuilties, outstanding, byCustomer, totals, unitTotals, byProductRows, receivedRows, chequeRows] =
+  const [allBuilties, byCustomer, totals, unitTotals, byProductRows, receivedRows, chequeRows] =
     await Promise.all([
     Builty.find(match)
       .populate("customer", "name phone group")
       .sort({ builtyDate: -1, createdAt: -1 }),
-    Builty.find(outstandingMatch)
-      .populate("customer", "name phone group")
-      .sort({ balance: -1 }),
     Builty.aggregate([
       { $match: match },
       {
@@ -914,8 +906,6 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
           _id: "$customer",
           orderCount: { $sum: 1 },
           totalSales: { $sum: "$totalAmount" },
-          totalPaid: { $sum: "$amountPaid" },
-          outstanding: { $sum: "$balance" },
         },
       },
       {
@@ -936,8 +926,6 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
           _id: null,
           orderCount: { $sum: 1 },
           totalSales: { $sum: "$totalAmount" },
-          totalPaid: { $sum: "$amountPaid" },
-          outstanding: { $sum: "$balance" },
         },
       },
     ]),
@@ -1050,15 +1038,11 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
       orderDate: b.builtyDate,
       dueDate: null,
       totalAmount: roundMoney(b.totalAmount || 0),
-      amountPaid: roundMoney(b.amountPaid || 0),
-      balance: roundMoney(b.balance || 0),
-      paymentStatus: b.paymentStatus,
       href: `/dashboard/builty/${b._id}`,
     };
   }
 
   const records = allBuilties.map(mapBuiltyRow);
-  const unpaidInvoices = outstanding.map(mapBuiltyRow);
 
   // Net of returns: subtract claims (same rule as the dashboard Production Cost & Profit).
   const claimsPeriod = await require("../claims/claim.service").summarizePeriod(
@@ -1066,7 +1050,7 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     match.builtyDate?.$lte,
     { customer: match.customer }
   );
-  const t = totals[0] || { orderCount: 0, totalSales: 0, totalPaid: 0, outstanding: 0 };
+  const t = totals[0] || { orderCount: 0, totalSales: 0 };
   const units = unitTotals[0] || {
     hubUnits: 0,
     drumUnits: 0,
@@ -1083,8 +1067,6 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     groupId: row.customer?.group ? String(row.customer.group) : "",
     orderCount: row.orderCount,
     totalSales: roundMoney(row.totalSales),
-    totalPaid: roundMoney(row.totalPaid),
-    outstanding: roundMoney(row.outstanding),
   }));
 
   const allGroups = await PartyGroup.find({}).select("name").lean();
@@ -1096,8 +1078,6 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     if (existing) {
       existing.orderCount += p.orderCount;
       existing.totalSales = roundMoney(existing.totalSales + p.totalSales);
-      existing.totalPaid = roundMoney(existing.totalPaid + p.totalPaid);
-      existing.outstanding = roundMoney(existing.outstanding + p.outstanding);
       existing.partyCount += 1;
     } else {
       byGroupMap.set(key, {
@@ -1105,8 +1085,6 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
         name: p.groupId ? groupNameMap.get(p.groupId) || "—" : "Ungrouped",
         orderCount: p.orderCount,
         totalSales: p.totalSales,
-        totalPaid: p.totalPaid,
-        outstanding: p.outstanding,
         partyCount: 1,
       });
     }
@@ -1176,11 +1154,8 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
           (claimsPeriod.drumRefund || 0) +
           (claimsPeriod.otherRefund || 0)
       ),
-      /** Paid so far on this period's orders, on any date. Not the money received in it. */
-      totalPaid: roundMoney(t.totalPaid || 0),
       moneyReceived: roundMoney((receivedRows[0]?.total || 0) + (chequeRows[0]?.total || 0)),
       moneyReceivedCount: (receivedRows[0]?.count || 0) + (chequeRows[0]?.count || 0),
-      outstanding: roundMoney(t.outstanding || 0),
       hubUnits: Number(units.hubUnits || 0) - claimsPeriod.hubUnits,
       drumUnits: Number(units.drumUnits || 0) - claimsPeriod.drumUnits,
       otherUnits: Number(units.otherUnits || 0) - (claimsPeriod.otherUnits || 0),
@@ -1199,28 +1174,9 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
       groupCount: byGroup.length,
     },
     records,
-    outstanding: unpaidInvoices,
     topCustomers,
     byGroup,
     byProduct,
-    whoOwes: unpaidInvoices
-      .reduce((acc, inv) => {
-        const key = String(inv.customerId || inv.customer);
-        const existing = acc.find((a) => a.customerId === key);
-        if (existing) {
-          existing.balance = roundMoney(existing.balance + inv.balance);
-          existing.invoices += 1;
-        } else {
-          acc.push({
-            customerId: key,
-            name: inv.customer,
-            balance: inv.balance,
-            invoices: 1,
-          });
-        }
-        return acc;
-      }, [])
-      .sort((a, b) => b.balance - a.balance),
   };
 }
 
@@ -1232,10 +1188,8 @@ function emptySalesReport(dateFrom, dateTo, groupMeta, partyMeta) {
     totals: {
       orderCount: 0,
       totalSales: 0,
-      totalPaid: 0,
       moneyReceived: 0,
       moneyReceivedCount: 0,
-      outstanding: 0,
       grossSales: 0,
       salesReturns: 0,
       grossUnits: 0,
@@ -1251,11 +1205,9 @@ function emptySalesReport(dateFrom, dateTo, groupMeta, partyMeta) {
       groupCount: 0,
     },
     records: [],
-    outstanding: [],
     topCustomers: [],
     byGroup: [],
     byProduct: [],
-    whoOwes: [],
   };
 }
 

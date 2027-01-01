@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { parsePendingDetailKind } from "@/components/party/party-pending-detail-screen";
+import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
@@ -17,8 +16,6 @@ import {
 import { PartyChequePromiseSummary } from "@/components/party/party-cheque-promise-summary";
 import { summarizeInstruments } from "@/lib/party-instruments";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -27,6 +24,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { PartyPendingByMonth } from "@/components/party/party-pending-by-month";
 import { usePersistedDateRange } from "@/hooks/use-persisted-date-range";
 import {
@@ -53,8 +52,6 @@ export default function PartyGroupDetailPage() {
   const router = useRouter();
   const params = useParams();
   const id = String(params.id || "");
-  const searchParams = useSearchParams();
-  const viewingDetail = Boolean(parsePendingDetailKind(searchParams.get("pending")));
   const { dateFrom, dateTo, setDateFrom, setDateTo, hydrated } = usePersistedDateRange();
   const [group, setGroup] = useState<PartyGroup | null>(null);
   const [ledgers, setLedgers] = useState<Record<string, CustomerLedgerEntry[]>>({});
@@ -192,7 +189,6 @@ export default function PartyGroupDetailPage() {
         </CardContent>
       </Card>
 
-      {viewingDetail ? null : (
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">{t("pgroup.col.parties")}</CardTitle>
@@ -215,16 +211,16 @@ export default function PartyGroupDetailPage() {
                 <TableRow>
                   <TableHead>{t("cus.col.name")}</TableHead>
                   <TableHead>{t("cus.col.phone")}</TableHead>
-                  <TableHead className="text-end">{t("customerDetail.previousLeftover")}</TableHead>
-                  <TableHead className="text-end">{t("pgroup.col.periodLeftover")}</TableHead>
-                  <TableHead className="text-end">{t("pgroup.col.periodUnpaid")}</TableHead>
+                  <TableHead className="text-end">{t("recvReports.sum.opening")}</TableHead>
+                  <TableHead className="text-end">{t("recvReports.sum.billed")}</TableHead>
+                  <TableHead className="text-end">{t("recvReports.sum.received")}</TableHead>
                   <TableHead className="text-end">{t("pgroup.col.chequePromise")}</TableHead>
                   <TableHead className="text-end">{t("pgroup.col.pending")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {partySnapshots.map(({ party, snapshot }) => {
-                  const balance = snapshot.totalRemaining;
+                  const balance = snapshot.closing;
                   const chequePending = summarizeInstruments(instruments[party._id] || []);
                   return (
                     <TableRow
@@ -241,14 +237,14 @@ export default function PartyGroupDetailPage() {
                     >
                       <TableCell className="font-medium">{party.name}</TableCell>
                       <TableCell className="font-data text-xs">{party.phone || "—"}</TableCell>
-                      <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.previousRemaining)}`}>
-                        {formatPending(snapshot.previousRemaining)}
+                      <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.opening)}`}>
+                        {formatPending(snapshot.opening)}
                       </TableCell>
-                      <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.periodRemaining)}`}>
-                        {formatPending(snapshot.periodRemaining)}
+                      <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.billed)}`}>
+                        {formatPending(snapshot.billed)}
                       </TableCell>
-                      <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.periodUnpaid)}`}>
-                        {formatPending(snapshot.periodUnpaid)}
+                      <TableCell className={`font-data text-end text-sm ${pendingClass(snapshot.paid)}`}>
+                        {formatPending(snapshot.paid)}
                       </TableCell>
                       <TableCell
                         className={`font-data text-end text-sm ${
@@ -272,7 +268,6 @@ export default function PartyGroupDetailPage() {
           )}
         </CardContent>
       </Card>
-      )}
     </div>
   );
 }

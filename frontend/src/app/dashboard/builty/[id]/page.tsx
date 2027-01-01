@@ -9,7 +9,6 @@ import { apiError, formatDate, formatKg, formatMoney } from "@/lib/materials-api
 import {
   customerName,
   getBuilty,
-  paymentStatusLabel,
   productName,
   updateBuilty,
   type Builty,
@@ -114,9 +113,6 @@ export default function BuiltyDetailPage() {
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-nameplate text-xl">{builty.builtyNo}</h1>
-            <Badge variant="secondary" className="font-data text-[10px]">
-              {paymentStatusLabel(summary.paymentStatus, t)}
-            </Badge>
           </div>
           <p className="font-data mt-1 text-xs text-muted-foreground">
             {formatDate(builty.builtyDate)} · {customerName(builty.customer)}

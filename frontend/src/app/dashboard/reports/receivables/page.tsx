@@ -8,6 +8,7 @@ import { ReportsSubnav } from "@/components/layout/reports-subnav";
 import { ExportButtons } from "@/components/reports/export-buttons";
 import { PartySummaryCard } from "@/components/reports/party-summary-card";
 import { KhataTable } from "@/components/reports/khata-table";
+import { KhataStats } from "@/components/reports/khata-stats";
 import {
   ReportViewToggle,
   type ReportViewMode,
@@ -297,6 +298,10 @@ export default function ReceivablesReportPage() {
               </div>
             </CardContent>
           </Card>
+
+          {report.summary ? (
+            <KhataStats totals={report.summary.totals} dateFrom={dateFrom} dateTo={dateTo} />
+          ) : null}
 
           {view === "group" && !drilledParty ? (
             <Card>

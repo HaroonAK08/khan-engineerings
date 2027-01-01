@@ -120,7 +120,7 @@ export default function CustomerDetailPage() {
     [entries, dateFrom, dateTo, customer?.name, id]
   );
   const previousPendingShown =
-    dateFrom || dateTo ? periodPending.previousRemaining : recordedPreviousPending;
+    dateFrom || dateTo ? periodPending.opening : recordedPreviousPending;
 
   const [printing, setPrinting] = useState(false);
 

@@ -207,27 +207,24 @@ test("supplier cash is shown inline with purchases and highlighted without chang
   assert.equal(section(earlier, "transactions").rows.some(row => row.bg === "#e8f5e9"), false);
 });
 
-test("group handout preserves current allocation status separately from period receipts", async () => {
+test("group handout lists builties without any paid or remaining split", async () => {
   const preview = await reports.getHandoutPreview({ audience: "group", id: group._id, ...period });
   const details = section(preview, "builties");
-  assert.deepEqual(details.columns.slice(-2), ["Allocated (current, Rs.)", "Remaining (current, Rs.)"]);
-  assert.equal(details.rows[0][8], "70,000.00");
-  assert.equal(details.rows[0][9], "95,000.00");
-  assert.equal(details.rows.at(-1).cells[8], "70,000.00");
+  assert.equal(details.columns.at(-1), "Amount (Rs.)");
+  assert.equal(details.columns.length, 8);
   assert.equal(section(preview, "parties").rows[0][3], "370,000.00");
   assertAligned(preview);
 });
 
-test("single-builty allocation status is not fabricated into direct payment history", async () => {
+test("single-builty handout shows no paid status, only payments entered on it", async () => {
   const preview = await reports.getHandoutPreview({ audience: "builty", id: builties[0]._id });
-  assert.equal(section(preview, "items").meta["Allocated (current)"], "Rs 70,000.00");
-  assert.equal(section(preview, "items").meta["Still to receive (current)"], "Rs 95,000.00");
+  assert.equal(section(preview, "items").meta["Allocated (current)"], undefined);
+  assert.equal(section(preview, "items").meta["Still to receive (current)"], undefined);
   assert.equal(preview.sections.length, 1, "unlinked party receipts are not direct builty payments");
   const direct = await reports.getHandoutPreview({ audience: "builty", id: directBuilty._id });
   assert.equal(section(direct, "payments").heading, "Direct payments on this builty");
   assert.equal(section(direct, "payments").rows[0][3], "70,000.00");
   const unpaid = await reports.getHandoutPreview({ audience: "builty", id: noPaymentBuilty._id });
-  assert.equal(section(unpaid, "items").meta["Allocated (current)"], "Rs 0.00");
   assert.equal(unpaid.sections.length, 1);
 });
 

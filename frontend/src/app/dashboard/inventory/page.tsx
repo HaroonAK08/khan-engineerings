@@ -67,8 +67,6 @@ function materialTotals(report: PurchaseReport | null, type: "scrap" | "daig") {
   return {
     totalKg: row?.totalKg ?? 0,
     totalSpend: row?.totalSpend ?? 0,
-    totalPaid: row?.totalPaid ?? 0,
-    paidKg: row?.paidKg ?? 0,
     purchaseCount: row?.purchaseCount ?? 0,
   };
 }
@@ -467,62 +465,18 @@ export default function InventoryPage() {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {[
-              {
-                label: t("purchases.scrapSpend"),
-                value: purchaseReport
-                  ? `${formatKg(scrapPurchased.paidKg)} kg`
-                  : "—",
-                detail: purchaseReport
-                  ? formatMoney(scrapPurchased.totalPaid)
-                  : "—",
-                hint: t("purchases.paidKgHint"),
-                accent: "bg-chart-1",
-              },
-              {
-                label: t("purchases.daigSpend"),
-                value: purchaseReport
-                  ? `${formatKg(daigPurchased.paidKg)} kg`
-                  : "—",
-                detail: purchaseReport
-                  ? formatMoney(daigPurchased.totalPaid)
-                  : "—",
-                hint: t("purchases.paidKgHint"),
-                accent: "bg-chart-2",
-              },
-              {
-                label: t("purchases.totalSpend"),
-                value: purchaseReport
-                  ? `${formatKg(purchaseReport.totals.paidKg || 0)} kg`
-                  : "—",
-                detail: purchaseReport
+          <Card className="py-0">
+            <CardContent className="p-5">
+              <p className="font-data text-[10px] tracking-[0.15em] text-muted-foreground uppercase">
+                {t("payReports.paid")}
+              </p>
+              <p className="font-data mt-2 text-2xl font-medium">
+                {purchaseReport
                   ? formatMoney(purchaseReport.totals.totalPaid || 0)
-                  : "—",
-                hint: t("purchases.paidKgHint"),
-                accent: "bg-chart-3",
-              },
-            ].map((stat) => (
-              <Card key={stat.label} className="relative overflow-hidden py-0">
-                <span
-                  className={`absolute inset-x-0 top-0 h-1 ${stat.accent}`}
-                  aria-hidden
-                />
-                <CardContent className="p-5">
-                  <p className="font-data text-[10px] tracking-[0.15em] text-muted-foreground uppercase">
-                    {stat.label}
-                  </p>
-                  <p className="font-data mt-2 text-2xl font-medium">
-                    {stat.value}
-                  </p>
-                  <p className="font-data mt-1 text-lg">{stat.detail}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {stat.hint}
-                  </p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                  : "—"}
+              </p>
+            </CardContent>
+          </Card>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[

@@ -174,7 +174,6 @@ export default function BusinessOverviewPage() {
             <StatCard
               label={t("overview.outstanding")}
               value={formatMoney(kpis.outstandingPayments)}
-              hint={t("overview.pendingOrders", { count: kpis.pendingOrders })}
               icon={TrendingDown}
               tone={kpis.outstandingPayments > 0 ? "warn" : "good"}
               href="/dashboard/reports/receivables"
@@ -252,15 +251,20 @@ export default function BusinessOverviewPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("overview.party")}</TableHead>
-                        <TableHead>{t("overview.builtyNo")}</TableHead>
                         <TableHead className="text-right">{t("overview.balance")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {data.outstanding.map((row) => (
-                        <TableRow key={row.orderId}>
-                          <TableCell className="max-w-[12rem] truncate">{row.customer}</TableCell>
-                          <TableCell className="font-data text-xs">{row.orderNo}</TableCell>
+                        <TableRow key={row.customerId}>
+                          <TableCell className="max-w-[12rem] truncate">
+                            <Link
+                              href={`/dashboard/party/customers/${row.customerId}`}
+                              className="hover:underline"
+                            >
+                              {row.name}
+                            </Link>
+                          </TableCell>
                           <TableCell className="font-data text-right">
                             {formatMoney(row.balance)}
                           </TableCell>
