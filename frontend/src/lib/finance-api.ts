@@ -314,7 +314,11 @@ export type ProductionMarginReport = {
       totalAmount: number;
     };
   };
-  byFamily: { hub: ProductionMarginFamily; drum: ProductionMarginFamily };
+  byFamily: {
+    hub: ProductionMarginFamily;
+    drum: ProductionMarginFamily;
+    other?: ProductionMarginFamily;
+  };
   products: ProductionMarginProduct[];
   expenseBreakdown: Array<{
     id: string;

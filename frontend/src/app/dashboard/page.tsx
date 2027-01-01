@@ -772,6 +772,10 @@ export default function ProductionMarginPage() {
                 hints: [
                   `${t("prodMargin.hubLine")} ${report.byFamily.hub.pieces}`,
                   `${t("prodMargin.drumLine")} ${report.byFamily.drum.pieces}`,
+                  // Without this the total is higher than the lines under it.
+                  ...(report.byFamily.other?.pieces
+                    ? [`${t("prod.other")} ${report.byFamily.other.pieces}`]
+                    : []),
                 ],
                 accent: "bg-chart-1",
               },
