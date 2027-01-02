@@ -12,6 +12,10 @@ router.get("/finished", controller.finished);
 router.get("/alerts", controller.alerts);
 router.get("/movements", controller.movements);
 router.post("/movements", controller.adjust);
+router.get("/added", controller.listAdded);
+router.post("/added", controller.createAdded);
+router.patch("/added/:id", controller.updateAdded);
+router.delete("/added/:id", controller.removeAdded);
 router.get("/reports", controller.report);
 router.post("/sync", controller.syncHistory);
 

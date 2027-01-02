@@ -35,9 +35,9 @@ const YEAR_END = "2026-12-31";
 type Kind = "made" | "returned" | "rework";
 
 const KIND_LABEL: Record<Kind, MessageKey> = {
-  made: "corr.kindMade",
   returned: "corr.kindReturned",
   rework: "corr.kindRework",
+  made: "corr.kindMade",
 };
 
 type Claim = {
@@ -85,7 +85,7 @@ export default function PreviousYearCorrectionsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [kind, setKind] = useState<Kind>("made");
+  const [kind, setKind] = useState<Kind>("returned");
   const [date, setDate] = useState(YEAR_END);
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState("1");

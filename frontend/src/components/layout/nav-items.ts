@@ -25,10 +25,11 @@ import {
   Archive,
   AlertTriangle,
   ArrowLeftRight,
-  SlidersHorizontal,
   BadgeDollarSign,
   Recycle,
   Scale,
+  PackagePlus,
+  CalendarClock,
 } from "lucide-react";
 import type { MessageKey } from "@/lib/i18n/messages";
 
@@ -102,14 +103,19 @@ export const INVENTORY_CHILDREN: NavChild[] = [
     icon: Package,
   },
   {
+    labelKey: "inventory.addStock",
+    href: "/dashboard/inventory/add-stock",
+    icon: PackagePlus,
+  },
+  {
+    labelKey: "inventory.corrections",
+    href: "/dashboard/inventory/corrections",
+    icon: CalendarClock,
+  },
+  {
     labelKey: "nav.oldInventory",
     href: "/dashboard/old-inventory",
     icon: Archive,
-  },
-  {
-    labelKey: "inventory.reports",
-    href: "/dashboard/inventory/reports",
-    icon: BarChart3,
   },
   {
     labelKey: "nav.inventory.alerts",
@@ -120,11 +126,6 @@ export const INVENTORY_CHILDREN: NavChild[] = [
     labelKey: "nav.inventory.movements",
     href: "/dashboard/inventory/movements",
     icon: ArrowLeftRight,
-  },
-  {
-    labelKey: "nav.inventory.settings",
-    href: "/dashboard/inventory/settings",
-    icon: SlidersHorizontal,
   },
 ];
 

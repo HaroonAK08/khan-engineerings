@@ -8,6 +8,8 @@ import { History, Loader2, Pencil, Plus } from "lucide-react";
 import { InventorySubnav } from "@/components/layout/inventory-subnav";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { ProductSearchSelect } from "@/components/products/product-search-select";
+import { FamilyToggle } from "@/components/products/family-toggle";
+import { saveAddedStock } from "@/lib/added-stock-api";
 import { apiError, formatMoney, withSameDayConfirm } from "@/lib/materials-api";
 import { todayInput } from "@/lib/date-range";
 import { usePersistedDateRange } from "@/hooks/use-persisted-date-range";
@@ -295,6 +297,8 @@ export default function FinishedGoodsPage() {
     }
   }
 
+  const [family, setFamily] = useState<"hub" | "drum" | "other">("hub");
+
   async function saveStock() {
     if (dialogMode === "add" && !productId) {
       toast.error(t("finished.productRequired"));
@@ -310,19 +314,8 @@ export default function FinishedGoodsPage() {
     setSaving(true);
     try {
       if (dialogMode === "add") {
-        const { cancelled } = await withSameDayConfirm((confirmDuplicate) =>
-          createAdjustment({
-            itemType: "finished_good",
-            direction: "in",
-            quantity: qty,
-            product: productId,
-            warehouse: newWarehouseId || undefined,
-            movementDate: todayInput(),
-            notes: notes.trim() || "Finished goods stock add (no material deduction)",
-            confirmDuplicate,
-          })
-        );
-        if (cancelled) return;
+        // Same record as the Add stock screen, so it can be edited or deleted there.
+        await saveAddedStock({ product: productId, quantity: qty, date: todayInput(), notes: notes.trim() });
         toast.success(t("finished.added"));
       } else if (editing) {
         const current = editing.quantity;
@@ -591,14 +584,22 @@ export default function FinishedGoodsPage() {
             {dialogMode === "add" ? (
               <div className="flex flex-col gap-1.5">
                 <Label>{t("finished.col.product")}</Label>
-                <ProductSearchSelect
+                <FamilyToggle
                   products={products}
+                  value={family}
+                  onChange={(next) => {
+                    setFamily(next);
+                    setProductId("");
+                  }}
+                />
+                <ProductSearchSelect
+                  products={products.filter((p) => p.family === family)}
                   value={productId}
                   onChange={setProductId}
                   placeholder={t("finished.selectProduct")}
                   emptyLabel={t("finished.selectProduct")}
                   showWeight
-                  showFamily
+                  showFamily={false}
                 />
               </div>
             ) : (

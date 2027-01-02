@@ -176,7 +176,26 @@ async function syncHistory(req, res, next) {
   }
 }
 
+const addedStock = require("./added-stock.service");
+
+const handle = (status, run, key) => async (req, res, next) => {
+  try {
+    const result = await run(req);
+    res.status(status).json(key ? { [key]: result } : result);
+  } catch (err) {
+    next(err);
+  }
+};
+const listAdded = handle(200, () => addedStock.list(), "entries");
+const createAdded = handle(201, (req) => addedStock.create(req.body), "entry");
+const updateAdded = handle(200, (req) => addedStock.update(req.params.id, req.body), "entry");
+const removeAdded = handle(200, (req) => addedStock.remove(req.params.id));
+
 module.exports = {
+  listAdded,
+  createAdded,
+  updateAdded,
+  removeAdded,
   overview,
   finished,
   alerts,
