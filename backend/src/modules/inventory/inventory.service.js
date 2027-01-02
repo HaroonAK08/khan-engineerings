@@ -253,6 +253,7 @@ function finishedLinesFromBatch(batch) {
 }
 
 async function onBatchFinished(batch) {
+  if (batch.previousYear) return;
   const wh = await getDefaultWarehouse();
   const date = batch.productionDate || new Date();
   for (const line of finishedLinesFromBatch(batch)) {
@@ -1042,6 +1043,7 @@ async function rebuildFinishedGoodsLedger() {
   let productionIn = 0;
   const batches = await ProductionBatch.find({ status: "completed" }).lean();
   for (const batch of batches) {
+    if (batch.previousYear) continue;
     const date = parseMovementDate(batch.productionDate);
     for (const line of finishedLinesFromBatch(batch)) {
       docs.push({
@@ -1091,7 +1093,7 @@ async function rebuildFinishedGoodsLedger() {
   for (const claim of claims) {
     const date = parseMovementDate(claim.claimDate);
     for (const item of claim.items || []) {
-      if (item.disposition !== "returned") continue;
+      if (claim.previousYear || item.disposition !== "returned") continue;
       const qty = Number(item.quantity) || 0;
       if (qty <= 0) continue;
       docs.push({

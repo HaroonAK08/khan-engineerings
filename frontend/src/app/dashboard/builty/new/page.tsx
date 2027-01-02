@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useI18n } from "@/hooks/use-i18n";
+import { useStockGuard } from "@/components/inventory/stock-guard";
 import { thisMonthRange, todayInput } from "@/lib/date-range";
 import {
   familyFilterChipClass,
@@ -137,6 +138,7 @@ function BuiltyForm() {
   const [newWarehouseId, setNewWarehouseId] = useState("");
   const [oldWarehouseId, setOldWarehouseId] = useState("");
 
+  const stockGuard = useStockGuard();
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
@@ -588,6 +590,7 @@ function BuiltyForm() {
             : newWarehouseId || undefined,
         items,
       };
+      if (!(await stockGuard.guard({ lines: items, names: products, date: builtyDate }))) return;
       const { cancelled } = await withSameDayConfirm((confirmDuplicate) =>
         createBuilty({ ...body, confirmDuplicate })
       );
@@ -1124,6 +1127,7 @@ function BuiltyForm() {
           </form>
         </DialogContent>
       </Dialog>
+      {stockGuard.dialog}
     </div>
   );
 }

@@ -126,6 +126,7 @@ export type ListBatchesParams = {
   limit?: number;
   sortBy?: string;
   sortDir?: "asc" | "desc";
+  previousYear?: "true";
   /** Opt out of paging — used by day-level bulk actions. */
   all?: boolean;
 };
@@ -170,6 +171,7 @@ export async function produce(body: {
   productionDate?: string;
   notes?: string;
   batchNo?: string;
+  previousYear?: boolean;
   confirmDuplicate?: boolean;
 }) {
   const { data } = await api.post<{

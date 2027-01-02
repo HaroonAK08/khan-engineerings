@@ -543,3 +543,18 @@ html.locale-ur .gap-1\.5 {
     max-width: 100% !important;
   }
 }
+
+/* Stock in minus: slow enough to nag without flashing harshly. */
+@keyframes stock-minus-blink {
+  0%,
+  100% {
+    background-color: #dc2626;
+  }
+  50% {
+    background-color: #7f1d1d;
+  }
+}
+.stock-minus-blink {
+  background-color: #dc2626;
+  animation: stock-minus-blink 1.2s ease-in-out infinite;
+}

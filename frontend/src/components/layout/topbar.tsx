@@ -3,8 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, UserRound } from "lucide-react";
+import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, TriangleAlert, UserRound } from "lucide-react";
 import { useSidebar } from "@/hooks/use-sidebar";
+import { useMinusStock } from "@/hooks/use-minus-stock";
+import { cn } from "@/lib/utils";
 import { ChequePromiseDueBell } from "@/components/party/cheque-promise-due-bell";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -76,6 +78,8 @@ export function Topbar() {
   const router = useRouter();
   const { t, isUrdu } = useI18n();
   const sidebar = useSidebar();
+  const minus = useMinusStock();
+  const alert = minus.length > 0;
   const SidebarIcon = sidebar.hidden ? PanelLeftOpen : PanelLeftClose;
   const user = useAuthStore((s) => s.user);
   const clear = useAuthStore((s) => s.clear);
@@ -97,12 +101,18 @@ export function Topbar() {
   }
 
   return (
-    <header className="flex h-[4.75rem] shrink-0 items-center gap-3 border-b border-sidebar-border bg-sidebar px-4 text-sidebar-foreground sm:px-6">
+    <header
+      className={cn(
+        "flex h-[4.75rem] shrink-0 items-center gap-3 border-b border-sidebar-border px-4 sm:px-6",
+        // Red and blinking, with no way to dismiss, while any product is in minus.
+        alert ? "stock-minus-blink text-white" : "bg-sidebar text-sidebar-foreground"
+      )}
+    >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <Button
           variant="ghost"
           size="icon-sm"
-          className="text-sidebar-foreground md:hidden"
+          className={cn("md:hidden", alert ? "text-white" : "text-sidebar-foreground")}
           onClick={() => setMobileOpen(true)}
           aria-label={t("topbar.openNav")}
         >
@@ -111,21 +121,45 @@ export function Topbar() {
         <Button
           variant="outline"
           size="sm"
-          className="hidden shrink-0 gap-1.5 border-primary text-primary md:inline-flex"
+          className={cn(
+            "hidden shrink-0 gap-1.5 md:inline-flex",
+            alert ? "border-white bg-white text-red-700" : "border-primary text-primary"
+          )}
           onClick={sidebar.toggle}
           aria-expanded={!sidebar.hidden}
         >
           <SidebarIcon className="size-5 rtl:-scale-x-100" />
           {sidebar.hidden ? t("topbar.showMenu") : t("topbar.hideMenu")}
         </Button>
-        <div className="min-w-0">
-          <h2 className="text-nameplate truncate text-xl leading-snug">
-            {t(currentTitleKey(pathname))}
-          </h2>
-        </div>
+        {alert ? (
+          <>
+            <TriangleAlert className="size-6 shrink-0" />
+            <p role="alert" className="min-w-0 truncate text-lg font-bold">
+              {t("stockGuard.banner")}
+            </p>
+            <Link
+              href="/dashboard/production/new"
+              className="shrink-0 rounded-md bg-white px-3 py-1.5 text-sm font-bold text-red-700"
+            >
+              {t("stockGuard.create")}
+            </Link>
+          </>
+        ) : (
+          <div className="min-w-0">
+            <h2 className="text-nameplate truncate text-xl leading-snug">
+              {t(currentTitleKey(pathname))}
+            </h2>
+          </div>
+        )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-2 sm:gap-3",
+          // Keeps the icons readable on the red header.
+          alert && "rounded-full bg-sidebar px-2 py-1 text-sidebar-foreground"
+        )}
+      >
         <SimpleCalculator />
         <QuickNotes />
         <ChequePromiseDueBell />

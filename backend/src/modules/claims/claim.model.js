@@ -25,6 +25,8 @@ const claimSchema = new mongoose.Schema(
     builty: { type: mongoose.Schema.Types.ObjectId, ref: "Builty", default: null, index: true },
     customer: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", required: true, index: true },
     claimDate: { type: Date, required: true, index: true },
+    /** Closed-year correction: returned pieces add no finished stock. */
+    previousYear: { type: Boolean, default: false, index: true },
     items: { type: [claimItemSchema], default: [] },
     refundAmount: { type: Number, min: 0, default: 0 },
     mfgLossAmount: { type: Number, min: 0, default: 0 },

@@ -1,3 +1,4 @@
+const { assertPreviousYearDate } = require("../domain/previous-year");
 const Claim = require("./claim.model");
 const Builty = require("../builty/builty.model");
 const Product = require("../products/product.model");
@@ -142,9 +143,10 @@ async function repairLegacyBuiltyBoundClaims() {
   }
 }
 
-async function list({ customer, status, q, builty } = {}) {
+async function list({ customer, status, q, builty, previousYear } = {}) {
   await repairLegacyBuiltyBoundClaims();
   const filter = {};
+  if (String(previousYear) === "true") filter.previousYear = true;
   if (customer) filter.customer = customer;
   if (status) filter.status = status;
   if (builty) filter.builty = builty;
@@ -318,6 +320,7 @@ async function applyStockEffects(claim, items, warehouseId) {
     if (!product) continue;
 
     if (item.disposition === "returned") {
+      if (claim.previousYear) continue;
       await inventoryService.recordMovement({
         itemType: "finished_good",
         direction: "in",
@@ -646,6 +649,8 @@ async function create(data) {
   const { items, refundTotal, mfgLossTotal } = await buildClaimItems(customerId, data, { builty });
   const claimDate = parseDate(data.claimDate || new Date(), "Claim date");
   const claimNo = data.claimNo?.trim() || (await nextClaimNo());
+  const previousYear = Boolean(data.previousYear);
+  if (previousYear) assertPreviousYearDate(claimDate);
 
   if (!wantsConfirmDuplicate(data)) {
     const { start, end } = dayRange(claimDate);
@@ -671,6 +676,7 @@ async function create(data) {
     builty: builty?._id || null,
     customer: customerId,
     claimDate,
+    previousYear,
     items,
     refundAmount: 0,
     mfgLossAmount: roundMoney(mfgLossTotal),
@@ -733,6 +739,7 @@ async function update(id, data) {
     return getById(claim._id);
   }
 
+  if (claim.previousYear && data.claimDate) assertPreviousYearDate(data.claimDate);
   await reverseClaimEffects(claim);
 
   const { customerId, builty } = await resolveCustomerAndBuilty(data, {

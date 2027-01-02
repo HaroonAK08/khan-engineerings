@@ -64,6 +64,8 @@ const productionBatchSchema = new mongoose.Schema(
     batchNo: { type: String, required: true, unique: true, trim: true },
     family: { type: String, enum: PRODUCT_FAMILY_IDS, required: true, index: true },
     isRework: { type: Boolean, default: false },
+    /** Closed-year correction: uses material, adds no finished stock. */
+    previousYear: { type: Boolean, default: false, index: true },
     productionDate: { type: Date, required: true, index: true },
     status: {
       type: String,

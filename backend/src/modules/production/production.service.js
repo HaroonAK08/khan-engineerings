@@ -1,4 +1,5 @@
 const ProductionBatch = require("./production.model");
+const { assertPreviousYearDate } = require("../domain/previous-year");
 const Product = require("../products/product.model");
 const Purchase = require("../purchases/purchase.model");
 const Builty = require("../builty/builty.model");
@@ -278,6 +279,8 @@ async function produce(data) {
   if (product.isActive === false) throw httpError("Product is inactive", 400);
 
   const productionDate = parseDate(data.productionDate || new Date(), "Production date");
+  const previousYear = Boolean(data.previousYear);
+  if (previousYear) assertPreviousYearDate(productionDate);
   let weightKg = Number(resolveWeightKg(product, productionDate) || product.weightKg);
   if (!Number.isFinite(weightKg) || weightKg <= 0) {
     throw httpError(
@@ -353,6 +356,7 @@ async function produce(data) {
         batchNo,
         family,
         isRework: Boolean(data.isRework),
+        previousYear,
         productionDate,
         status: "completed",
         currentStage: "finished",
@@ -451,8 +455,9 @@ const BATCH_SORT_FIELDS = {
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
 
-function buildBatchFilter({ product, dateFrom, dateTo, q, status, currentStage, family } = {}) {
+function buildBatchFilter({ product, dateFrom, dateTo, q, status, currentStage, family, previousYear } = {}) {
   const filter = {};
+  if (String(previousYear) === "true") filter.previousYear = true;
   if (status) filter.status = status;
   if (currentStage) filter.currentStage = currentStage;
   if (family) filter.family = family;
@@ -796,6 +801,7 @@ async function shiftDates(ids, productionDate) {
     if (!mongoose.isValidObjectId(rawId)) throw httpError("Invalid production id", 400);
     const batch = await ProductionBatch.findById(rawId);
     if (!batch) throw httpError("Production batch not found", 404);
+    if (batch.previousYear) assertPreviousYearDate(date);
     batch.productionDate = date;
     await batch.save();
     await StockMovement.updateMany(
@@ -919,6 +925,8 @@ async function updateProduce(id, data) {
     data.productionDate || batch.productionDate || new Date(),
     "Production date"
   );
+
+  if (batch.previousYear) assertPreviousYearDate(productionDate);
 
   const inventoryService = require("../inventory/inventory.service");
   await inventoryService.onBatchDeleted(batch._id);

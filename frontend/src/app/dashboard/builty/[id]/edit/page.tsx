@@ -45,6 +45,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useI18n } from "@/hooks/use-i18n";
+import { useStockGuard } from "@/components/inventory/stock-guard";
 import { thisMonthRange } from "@/lib/date-range";
 import {
   familyFilterChipClass,
@@ -160,6 +161,7 @@ function EditBuiltyForm() {
   const [productPickerIndex, setProductPickerIndex] = useState<number | null>(null);
   const [productSearch, setProductSearch] = useState("");
   const [productFamilyFilter, setProductFamilyFilter] = useState<"all" | "hub" | "drum" | "other">("all");
+  const stockGuard = useStockGuard();
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
@@ -673,6 +675,11 @@ function EditBuiltyForm() {
 
     setSaving(true);
     try {
+      const alreadySold = (builty?.items || []).map((i) => ({
+        product: productIdOf(i.product),
+        quantity: Number(i.quantity) || 0,
+      }));
+      if (!(await stockGuard.guard({ lines: items, names: products, date: builtyDate, alreadySold }))) return;
       await updateBuilty(id, {
         builtyNo: builtyNo.trim(),
         billNo: billNo.trim(),
@@ -1259,6 +1266,7 @@ function EditBuiltyForm() {
           </form>
         </DialogContent>
       </Dialog>
+      {stockGuard.dialog}
     </div>
   );
 }
