@@ -21,6 +21,7 @@ import { listCustomers, type Customer } from "@/lib/sales-api";
 import type { MessageKey } from "@/lib/i18n/messages";
 import type { Product, ProductionBatch } from "@/types/production";
 import { InventorySubnav } from "@/components/layout/inventory-subnav";
+import { PartySearchSelect } from "@/components/party/party-search-select";
 import { ProductSearchSelect } from "@/components/products/product-search-select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -47,7 +48,7 @@ type Claim = {
   items: Array<{ quantity: number; disposition: string; product?: { _id: string; name: string } }>;
 };
 
-type SoldProduct = { productId: string; weightKg: number; unitPrice: number };
+type SoldPrice = { fromParty: boolean; partyName: string; date: string; unitPrice: number; weightKg: number };
 
 type Row = {
   id: string;
@@ -75,7 +76,7 @@ export default function PreviousYearCorrectionsPage() {
   const { t } = useI18n();
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [sold, setSold] = useState<SoldProduct[]>([]);
+  const [sold, setSold] = useState<SoldPrice | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [closing, setClosing] = useState<StockLine[]>([]);
   const [search, setSearch] = useState("");
@@ -161,27 +162,26 @@ export default function PreviousYearCorrectionsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setSold([]);
-    if (!party) return;
+    setSold(null);
+    if (!party || !productId) return;
     api
-      .get<{ context: { products: SoldProduct[] } }>("/claims/party-context", {
-        params: { customer: party },
+      .get<{ price: SoldPrice | null }>("/claims/previous-year-price", {
+        params: { customer: party, product: productId },
       })
       .then(({ data }) => {
-        if (!cancelled) setSold(data.context.products);
+        if (!cancelled) setSold(data.price);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [party]);
+  }, [party, productId]);
 
-  // Fill weight and price from what this party was last charged, else the product.
+  // Fill weight and price from the 2026 sale, else from the product.
   useEffect(() => {
     const product = products.find((p) => p._id === productId);
-    const last = sold.find((p) => p.productId === productId);
-    const kg = Number(last?.weightKg) || Number(product?.weightKg) || 0;
-    const unit = Number(last?.unitPrice) || catalogPrice(product, kg);
+    const kg = sold?.weightKg || Number(product?.weightKg) || 0;
+    const unit = sold?.unitPrice || catalogPrice(product, kg);
     setWeight(kg ? String(kg) : "");
     setPrice(unit ? String(unit) : "");
   }, [productId, products, sold]);
@@ -296,14 +296,7 @@ export default function PreviousYearCorrectionsPage() {
       {isReturn ? (
         <div className="flex flex-col gap-1.5">
           <Label>{t("claims.party")}</Label>
-          <select className={selectClass} value={party} onChange={(e) => setParty(e.target.value)}>
-            <option value="">{t("claims.select")}</option>
-            {customers.map((c) => (
-              <option key={c._id} value={c._id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <PartySearchSelect parties={customers} value={party} onChange={setParty} />
         </div>
       ) : null}
       {inRow ? null : (
@@ -343,6 +336,15 @@ export default function PreviousYearCorrectionsPage() {
             <p className="text-xs text-muted-foreground">
               {t("claims.partyCredit")}: {formatMoney(credit)}
             </p>
+            {sold ? (
+              <p className={sold.fromParty ? "text-xs text-muted-foreground" : "text-xs font-bold text-destructive"}>
+                {sold.fromParty
+                  ? `${t("corr.priceParty")} (${formatDate(sold.date)})`
+                  : `${t("corr.priceOther")} ${sold.partyName} (${formatDate(sold.date)})`}
+              </p>
+            ) : party && productId && !price ? (
+              <p className="text-xs font-bold text-destructive">{t("corr.priceNone")}</p>
+            ) : null}
           </div>
         </>
       ) : null}

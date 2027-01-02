@@ -1,4 +1,4 @@
-const { assertPreviousYearDate } = require("../domain/previous-year");
+const { PREVIOUS_YEAR, assertPreviousYearDate } = require("../domain/previous-year");
 const Claim = require("./claim.model");
 const Builty = require("../builty/builty.model");
 const Product = require("../products/product.model");
@@ -695,6 +695,36 @@ async function create(data) {
   return getById(claim._id);
 }
 
+/**
+ * Price a returned piece was sold at in the closed year: this party's latest
+ * sale of it, else the latest sale to anyone (flagged so the screen can say so).
+ */
+async function previousYearPrice(customerId, productId) {
+  if (!customerId || !productId) throw httpError("Party and product are required", 400);
+  const filter = {
+    "items.product": productId,
+    builtyDate: { $lt: new Date(Date.UTC(PREVIOUS_YEAR + 1, 0, 1)) },
+  };
+  const latest = (extra) =>
+    Builty.findOne({ ...filter, ...extra })
+      .sort({ builtyDate: -1, createdAt: -1 })
+      .populate("customer", "name")
+      .lean();
+
+  const own = await latest({ customer: customerId });
+  const builty = own || (await latest({}));
+  if (!builty) return null;
+  const line = builty.items.filter((i) => productIdOf(i.product) === String(productId)).pop();
+  const product = await Product.findById(productId).lean();
+  return {
+    fromParty: Boolean(own),
+    partyName: builty.customer?.name || "",
+    date: builty.builtyDate,
+    unitPrice: soldUnitPrice(line, product || {}, line.weightKg),
+    weightKg: Number(line.weightKg) || Number(product?.weightKg) || 0,
+  };
+}
+
 /** Stock, party credit and rework loss for a claim whose items are already saved. */
 async function applyClaimEffects(claim) {
   const builty = claim.builty ? await Builty.findById(claim.builty).select("warehouse") : null;
@@ -918,6 +948,7 @@ module.exports = {
   update,
   remove,
   partyContext,
+  previousYearPrice,
   summarizePeriod,
   listPeriodLines,
   avgMaterialRate,

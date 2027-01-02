@@ -20,6 +20,15 @@ async function partyContext(req, res, next) {
   }
 }
 
+async function previousYearPrice(req, res, next) {
+  try {
+    const price = await claimService.previousYearPrice(req.query.customer, req.query.product);
+    res.json({ price });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function getOne(req, res, next) {
   try {
     const claim = await claimService.getById(req.params.id);
@@ -56,4 +65,4 @@ async function remove(req, res, next) {
   }
 }
 
-module.exports = { list, partyContext, getOne, create, update, remove };
+module.exports = { previousYearPrice, list, partyContext, getOne, create, update, remove };
