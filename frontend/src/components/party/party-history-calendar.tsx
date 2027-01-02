@@ -33,6 +33,7 @@ import {
 } from "@/lib/party-instruments";
 import { downloadStatementExport } from "@/lib/reports-api";
 import { Button } from "@/components/ui/button";
+import { TallyCell, TallyHead } from "@/components/tally-check";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
@@ -173,6 +174,7 @@ export function PartyHistoryCalendar({
     isAll,
   } = usePersistedDateRange();
 
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<CustomerLedgerEntry | null>(null);
   const [formAmount, setFormAmount] = useState("");
@@ -353,6 +355,18 @@ export function PartyHistoryCalendar({
       (a, b) => a.sort - b.sort || a.key.localeCompare(b.key),
     );
   }, [displayRows, pendingInstruments, bouncedInstruments]);
+
+  const picked = displayRows.filter((r) => selected.has(r.entry._id));
+  const pickedDebit = roundMoney(picked.reduce((s, r) => s + r.debit, 0));
+  const pickedCredit = roundMoney(picked.reduce((s, r) => s + r.credit, 0));
+  function toggleRow(id: string, on: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
 
   const hasDateFilter = Boolean(dateFrom || dateTo);
   const showOpeningRow =
@@ -849,6 +863,7 @@ export function PartyHistoryCalendar({
               <Table containerClassName="overflow-visible">
                 <TableHeader>
                   <TableRow>
+                    <TallyHead label={t("customerDetail.selectRow")} />
                     <TableHead className="w-[10.5rem]">
                       {t("common.date")}
                     </TableHead>
@@ -875,6 +890,7 @@ export function PartyHistoryCalendar({
                 <TableBody>
                   {showOpeningRow ? (
                     <TableRow className="bg-muted/40 hover:bg-muted/50">
+                      <TableCell />
                       <TableCell className="font-data whitespace-nowrap text-muted-foreground">
                         —
                       </TableCell>
@@ -911,6 +927,7 @@ export function PartyHistoryCalendar({
                         key={item.key}
                         className="bg-rose-50 dark:bg-rose-950/30"
                       >
+                        <TableCell />
                         <TableCell className="font-data whitespace-nowrap">
                           {formatLedgerDate(
                             instrument.transfer?.bouncedDate ||
@@ -961,6 +978,7 @@ export function PartyHistoryCalendar({
                               : "bg-sky-50 dark:bg-sky-950/30"
                           }
                         >
+                          <TableCell />
                           <TableCell className="font-data whitespace-nowrap">
                             {formatLedgerDate(instrument.recordedDate)}
                           </TableCell>
@@ -1094,6 +1112,11 @@ export function PartyHistoryCalendar({
                             : undefined
                         }
                       >
+                        <TallyCell
+                          checked={selected.has(e._id)}
+                          onChange={(on) => toggleRow(e._id, on)}
+                          label={t("customerDetail.selectRow")}
+                        />
                         <TableCell className="font-data whitespace-nowrap">
                           {formatLedgerDate(e.entryDate)}
                         </TableCell>
@@ -1164,6 +1187,7 @@ export function PartyHistoryCalendar({
                   <TableRow>
                     {/* The first cell is pinned while scrolling sideways, so it must
                         not span columns or it covers the totals. */}
+                    <TableCell />
                     <TableCell className="font-semibold">
                       {t("customerDetail.totals")}
                     </TableCell>
@@ -1187,6 +1211,33 @@ export function PartyHistoryCalendar({
           </CardContent>
         </Card>
       )}
+
+      {picked.length > 0 ? (
+        <div className="fixed bottom-4 left-1/2 z-40 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border-2 border-primary bg-card px-4 py-3 shadow-xl">
+          <span className="text-sm">
+            {t("customerDetail.selectedRows")}: <b>{picked.length}</b>
+          </span>
+          <span className="text-sm">
+            {t("customerDetail.khataDebit")}:{" "}
+            <b className="font-data text-lg">{formatMoney(pickedDebit)}</b>
+          </span>
+          {pickedCredit ? (
+            <>
+              <span className="text-sm">
+                {t("customerDetail.khataCredit")}:{" "}
+                <b className="font-data text-lg">{formatMoney(pickedCredit)}</b>
+              </span>
+              <span className="text-sm">
+                {t("customerDetail.selectedNet")}:{" "}
+                <b className="font-data text-lg">{formatMoney(roundMoney(pickedDebit - pickedCredit))}</b>
+              </span>
+            </>
+          ) : null}
+          <Button type="button" size="sm" variant="outline" onClick={() => setSelected(new Set())}>
+            {t("customerDetail.clearSelection")}
+          </Button>
+        </div>
+      ) : null}
 
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
         <DialogContent showCloseButton>

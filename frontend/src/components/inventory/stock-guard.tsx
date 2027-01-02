@@ -2,11 +2,10 @@
 
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
 import { getFinishedStock } from "@/lib/inventory-api";
-import { apiError } from "@/lib/materials-api";
-import { produce } from "@/lib/production-api";
+import { VOICE_PRODUCE_PENDING_KEY } from "@/lib/voice/produce-bridge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -34,7 +33,6 @@ const addUp = (lines: Array<{ product: string; quantity: number }>) => {
 export function useStockGuard() {
   const { t } = useI18n();
   const [shortages, setShortages] = useState<Shortage[] | null>(null);
-  const [creating, setCreating] = useState(false);
   const pending = useRef<{ resolve: (go: boolean) => void; date: string } | null>(null);
 
   function finish(go: boolean) {
@@ -63,31 +61,28 @@ export function useStockGuard() {
     });
   }
 
-  async function createProducts() {
+  /**
+   * Opens the production screen, filled with the short pieces, in a new tab so
+   * the builty being typed stays as it is. Saving it again re-checks the stock.
+   */
+  function openProduction() {
     if (!shortages || !pending.current) return;
-    setCreating(true);
-    try {
-      for (const row of shortages) {
-        await produce({
-          productId: row.productId,
-          quantity: row.short,
-          productionDate: pending.current.date,
-          // Making the shortage is deliberate, even if this product was made today.
-          confirmDuplicate: true,
-        });
-      }
-      toast.success(t("stockGuard.created"));
-      finish(true);
-    } catch (err) {
-      toast.error(apiError(err, t("stockGuard.failed")));
-      finish(false);
-    } finally {
-      setCreating(false);
+    const { date } = pending.current;
+    const items = shortages.map((row) => ({ productId: row.productId, quantity: row.short, productionDate: date }));
+    // A new tab starts with a copy of sessionStorage, which the screen reads.
+    sessionStorage.setItem(VOICE_PRODUCE_PENDING_KEY, JSON.stringify({ productionDate: date, items }));
+    const tab = window.open("/dashboard/production/new", "_blank");
+    if (tab) {
+      sessionStorage.removeItem(VOICE_PRODUCE_PENDING_KEY);
+      toast.info(t("stockGuard.saveAgain"));
+    } else {
+      window.location.assign("/dashboard/production/new");
     }
+    finish(false);
   }
 
   const dialog = (
-    <Dialog open={shortages !== null} onOpenChange={(open) => !open && !creating && finish(false)}>
+    <Dialog open={shortages !== null} onOpenChange={(open) => !open && finish(false)}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
@@ -117,11 +112,10 @@ export function useStockGuard() {
           </TableBody>
         </Table>
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="destructive" disabled={creating} onClick={() => finish(true)}>
+          <Button type="button" variant="destructive" onClick={() => finish(true)}>
             {t("stockGuard.continue")}
           </Button>
-          <Button type="button" disabled={creating} className="gap-2" onClick={createProducts}>
-            {creating ? <Loader2 className="size-4 animate-spin" /> : null}
+          <Button type="button" onClick={openProduction}>
             {t("stockGuard.create")}
           </Button>
         </div>
