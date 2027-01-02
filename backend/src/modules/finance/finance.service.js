@@ -16,6 +16,7 @@ const {
 } = require("./labour-groups");
 const mongoose = require("mongoose");
 const { withNetLineTotal } = require("../../utils/builty-discount");
+const discounts = require("../customers/discounts");
 const {
   mapWithConcurrency,
   SEGMENT_CONCURRENCY,
@@ -250,7 +251,9 @@ async function getOverview(query = {}) {
     sumField(BatchExpense, dateMatch("expenseDate", from, to), "amount"),
   ]);
 
-  const salesReturns = roundMoney(claimsPeriod.totalRefund || 0);
+  const salesReturns = roundMoney(
+    (claimsPeriod.totalRefund || 0) + (await discounts.totalForPeriod(from, to))
+  );
   const salesGross = roundMoney(salesInvoiced.total);
   const salesNet = roundMoney(salesGross - salesReturns);
 
@@ -629,6 +632,11 @@ async function getYearProgress(query = {}) {
   const manualIncomeMap = mapMonthAgg(manualIncomeRows);
   const manualExpenseMap = mapMonthAgg(manualExpenseRows);
   const claimMap = mapMonthAgg(claimRows);
+  for (const line of await discounts.listPeriodLines(from, to)) {
+    const at = new Date(line.entryDate);
+    const key = monthKey(at.getUTCFullYear(), at.getUTCMonth() + 1);
+    claimMap.set(key, { ...claimMap.get(key), refund: (claimMap.get(key)?.refund || 0) + line.refund });
+  }
 
   // Empty months are skipped: working out profit is the slow part.
   const activeKeys = [
@@ -1862,6 +1870,10 @@ async function computeProductionMarginForPeriod(query = {}) {
       byFamily[fam].revenue = roundMoney(byFamily[fam].revenue - (claimRow.refund || 0));
       byFamily[fam].units = byFamily[fam].units - (claimRow.units || 0);
     }
+    const discountLines = await discounts.listPeriodLines(from, to);
+    for (const line of discountLines) {
+      byFamily[line.family].revenue = roundMoney(byFamily[line.family].revenue - line.refund);
+    }
 
     return {
       byProduct,
@@ -1876,7 +1888,9 @@ async function computeProductionMarginForPeriod(query = {}) {
       ),
       totalUnits: byFamily.hub.units + byFamily.drum.units,
       builtyCount: allBuiltyIds.size,
-      salesReturns: roundMoney(claimsPeriod.totalRefund || 0),
+      salesReturns: roundMoney(
+        (claimsPeriod.totalRefund || 0) + discountLines.reduce((s, line) => s + line.refund, 0)
+      ),
     };
   }
 
@@ -3269,7 +3283,7 @@ async function computePartySalesMarginForPeriod(query = {}) {
 
   // Take returned goods back off each party, as the sales report does.
   const claimLines = await require("../claims/claim.service").listPeriodLines(from, to);
-  for (const line of claimLines) {
+  for (const line of [...claimLines, ...(await discounts.listPeriodLines(from, to))]) {
     const p = ensureMarginParty(line.customerId || "unknown", {
       name: line.customerName,
       groupId: line.groupId,

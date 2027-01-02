@@ -9,6 +9,7 @@ const TOTAL_FIELD = {
   payment: "received",
   cheque: "received",
   return: "credits",
+  discount: "credits",
 };
 
 /**

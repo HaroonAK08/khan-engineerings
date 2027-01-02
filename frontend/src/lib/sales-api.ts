@@ -171,6 +171,7 @@ export type CustomerLedgerEntry = {
   type: "invoice" | "payment" | "adjustment";
   amount: number;
   signedAmount?: number | null;
+  discount?: boolean;
   builty?:
     | string
     | {

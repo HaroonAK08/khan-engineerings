@@ -159,7 +159,7 @@ export type ReceivablesReport = {
 
 export type KhataRecord = {
   id: string;
-  type: "opening" | "previous_pending" | "builty" | "payment" | "cheque" | "return";
+  type: "opening" | "previous_pending" | "builty" | "payment" | "cheque" | "return" | "discount";
   date: string | null;
   reference: string;
   partyId: string;

@@ -107,8 +107,13 @@ async function movePayment(paymentId, customerId) {
   if (!customer) throw httpError("Party not found", 404);
 
   // The ledger entry goes first: if saving the payment fails, a retry reuses it.
-  await CustomerLedgerEntry.updateOne(
-    { payment: payment._id },
+  await CustomerLedgerEntry.updateMany(
+    { payment: payment._id, discount: true },
+    { $set: { customer: customer._id } }
+  );
+  // A discount given with no money has no payment line to move.
+  if (payment.amount > 0) await CustomerLedgerEntry.updateOne(
+    { payment: payment._id, discount: { $ne: true } },
     {
       $set: {
         customer: customer._id,

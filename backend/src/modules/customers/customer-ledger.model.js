@@ -11,6 +11,8 @@ const customerLedgerSchema = new mongoose.Schema(
     /** Set on the credit given for a cheque passed to a supplier. */
     instrument: { type: mongoose.Schema.Types.ObjectId, ref: "CustomerInstrument", default: null },
     entryDate: { type: Date, required: true, index: true },
+    /** A discount given on the party's balance (an adjustment with a credit). */
+    discount: { type: Boolean, default: false, index: true },
     notes: { type: String, trim: true, default: "" },
   },
   { timestamps: true }

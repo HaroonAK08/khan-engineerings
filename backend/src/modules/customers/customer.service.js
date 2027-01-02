@@ -226,27 +226,16 @@ async function recordPayment(customerId, data = {}) {
   }
 
   const builtyService = require("../builty/builty.service");
-  const allocations =
-    discountWanted > 0
-      ? await builtyService.applySettlementDiscount(customerId, discountWanted, date)
-      : [];
-  const discountApplied = roundMoney(
-    allocations.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
-  );
 
   const noteParts = [];
   if (notes?.trim()) noteParts.push(notes.trim());
   else noteParts.push("Party payment");
-  if (discountApplied > 0) {
-    noteParts.push(`Discount given ${discountApplied}`);
-  }
 
   const payment = await CustomerPayment.create({
     customer: customerId,
     builty: null,
     amount: cash,
-    discountAmount: discountApplied,
-    discountAllocations: allocations,
+    discountAmount: discountWanted,
     paymentDate: date,
     method: payMethod,
     reference: reference?.trim() || "",
@@ -263,15 +252,19 @@ async function recordPayment(customerId, data = {}) {
       entryDate: date,
       notes: payment.notes || `Payment ${payment._id}`,
     });
-  } else if (discountApplied > 0) {
+  }
+
+  // The discount is its own khata line: it changes the balance, not any builty.
+  if (discountWanted > 0) {
     await CustomerLedgerEntry.create({
       customer: customerId,
-      type: "payment",
-      amount: 0,
-      builty: null,
+      type: "adjustment",
+      amount: discountWanted,
+      signedAmount: -discountWanted,
+      discount: true,
       payment: payment._id,
       entryDate: date,
-      notes: payment.notes || `Discount given ${discountApplied}`,
+      notes: notes?.trim() ? `Discount given · ${notes.trim()}` : "Discount given",
     });
   }
 
@@ -283,7 +276,7 @@ async function recordPayment(customerId, data = {}) {
     balance: detail.balance,
     previousPending: detail.previousPending,
     stats: detail.stats,
-    discountApplied,
+    discountApplied: discountWanted,
   };
 }
 
@@ -296,6 +289,10 @@ async function updateLedgerEntry(customerId, entryId, data) {
   }
   if (entry.instrument) {
     throw httpError("This credit comes from a transferred cheque. Change it from the supplier's ledger", 400);
+  }
+
+  if (entry.discount) {
+    throw httpError("To change a discount, delete it and give it again", 400);
   }
 
   if (data.amount !== undefined) {
@@ -357,6 +354,12 @@ async function removeLedgerEntry(customerId, entryId) {
     throw httpError("This credit comes from a transferred cheque. Delete the supplier payment or mark the cheque bounced", 400);
   }
 
+  if (entry.discount && entry.payment) {
+    const payment = await CustomerPayment.findById(entry.payment);
+    if (payment && !(payment.amount > 0)) await CustomerPayment.deleteOne({ _id: payment._id });
+    else if (payment) await CustomerPayment.updateOne({ _id: payment._id }, { discountAmount: 0 });
+  }
+
   if (entry.type === "payment" && entry.payment) {
     const payment = await CustomerPayment.findById(entry.payment);
     if (payment) {
@@ -364,6 +367,7 @@ async function removeLedgerEntry(customerId, entryId) {
       if (Array.isArray(payment.discountAllocations) && payment.discountAllocations.length) {
         await builtyService.reverseSettlementDiscount(payment.discountAllocations);
       }
+      await CustomerLedgerEntry.deleteMany({ payment: payment._id, discount: true });
       await CustomerPayment.deleteOne({ _id: payment._id });
       const linkedInstrument = await CustomerInstrument.findOne({
         $or: [{ payment: payment._id }, { receivedPayments: payment._id }],

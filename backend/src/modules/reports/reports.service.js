@@ -1316,7 +1316,7 @@ async function loadReceivablesLedgerData() {
         .lean(),
       CustomerPayment.find({}).select("customer amount paymentDate reference method notes").lean(),
       CustomerLedgerEntry.find({ type: "adjustment", signedAmount: { $lt: 0 } })
-        .select("customer signedAmount entryDate instrument notes")
+        .select("customer signedAmount entryDate instrument discount notes")
         .lean(),
       PartyGroup.find({}).select("name").lean(),
     ]);
@@ -1371,7 +1371,7 @@ function khataEntries({ builties, adjustments, payments, creditAdjustments }) {
     ...creditAdjustments.map((a) => ({
       id: String(a._id),
       partyId: partyOf(a),
-      type: a.instrument ? "cheque" : "return",
+      type: a.discount ? "discount" : a.instrument ? "cheque" : "return",
       date: a.entryDate,
       amount: Math.abs(a.signedAmount || 0),
       reference: a.notes?.trim() || "—",

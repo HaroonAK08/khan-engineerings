@@ -1050,6 +1050,15 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
     match.builtyDate?.$lte,
     { customer: match.customer }
   );
+  // Khata discounts touch no builty, so they come off sales here (not per product).
+  const discounts = { hub: 0, drum: 0, other: 0 };
+  for (const line of await require("../customers/discounts").listPeriodLines(
+    match.builtyDate?.$gte,
+    match.builtyDate?.$lte,
+    { customer: match.customer }
+  )) {
+    discounts[line.family] += line.refund;
+  }
   const t = totals[0] || { orderCount: 0, totalSales: 0 };
   const units = unitTotals[0] || {
     hubUnits: 0,
@@ -1142,17 +1151,23 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
       // dashboard (not the claim header total), so both pages always agree.
       totalSales: roundMoney(
         (units.hubSales || 0) -
-          (claimsPeriod.hubRefund || 0) +
+          (claimsPeriod.hubRefund || 0) -
+          discounts.hub +
           (units.drumSales || 0) -
-          (claimsPeriod.drumRefund || 0) +
+          (claimsPeriod.drumRefund || 0) -
+          discounts.drum +
           (units.otherSales || 0) -
-          (claimsPeriod.otherRefund || 0)
+          (claimsPeriod.otherRefund || 0) -
+          discounts.other
       ),
       grossSales: roundMoney(t.totalSales || 0),
       salesReturns: roundMoney(
         (claimsPeriod.hubRefund || 0) +
           (claimsPeriod.drumRefund || 0) +
-          (claimsPeriod.otherRefund || 0)
+          (claimsPeriod.otherRefund || 0) +
+          discounts.hub +
+          discounts.drum +
+          discounts.other
       ),
       moneyReceived: roundMoney((receivedRows[0]?.total || 0) + (chequeRows[0]?.total || 0)),
       moneyReceivedCount: (receivedRows[0]?.count || 0) + (chequeRows[0]?.count || 0),
@@ -1167,9 +1182,15 @@ async function getSalesReport({ dateFrom, dateTo, groupId, customerId } = {}) {
       grossUnits: Number(units.totalUnits || 0),
       returnedUnits:
         claimsPeriod.hubUnits + claimsPeriod.drumUnits + (claimsPeriod.otherUnits || 0),
-      hubSales: roundMoney((units.hubSales || 0) - (claimsPeriod.hubRefund || 0)),
-      drumSales: roundMoney((units.drumSales || 0) - (claimsPeriod.drumRefund || 0)),
-      otherSales: roundMoney((units.otherSales || 0) - (claimsPeriod.otherRefund || 0)),
+      hubSales: roundMoney(
+        (units.hubSales || 0) - (claimsPeriod.hubRefund || 0) - discounts.hub
+      ),
+      drumSales: roundMoney(
+        (units.drumSales || 0) - (claimsPeriod.drumRefund || 0) - discounts.drum
+      ),
+      otherSales: roundMoney(
+        (units.otherSales || 0) - (claimsPeriod.otherRefund || 0) - discounts.other
+      ),
       partyCount: topCustomers.length,
       groupCount: byGroup.length,
     },

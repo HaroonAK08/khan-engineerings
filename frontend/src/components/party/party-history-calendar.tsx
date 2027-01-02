@@ -431,7 +431,7 @@ export function PartyHistoryCalendar({
         : t("customerDetail.khataPayment");
     }
     if (e.type === "adjustment") {
-      if (e.instrument) return e.notes;
+      if (e.instrument || e.discount) return e.notes;
       if (isCreditAdjustment(e)) {
         const no = claimCreditNo(e.notes);
         return no
@@ -1154,9 +1154,10 @@ export function PartyHistoryCalendar({
                           className="text-end"
                           onClick={(ev) => ev.stopPropagation()}
                         >
-                          {isClaimCredit ? null : (
+                          {isClaimCredit && !e.discount ? null : (
                             <div className="inline-flex justify-end gap-1">
-                              <Button
+                              {/* A discount can only be deleted and given again. */}
+                              {e.discount ? null : <Button
                                 type="button"
                                 size="icon-sm"
                                 variant="outline"
@@ -1165,7 +1166,7 @@ export function PartyHistoryCalendar({
                                 onClick={() => openEdit(e)}
                               >
                                 <Pencil className="size-3.5" />
-                              </Button>
+                              </Button>}
                               <Button
                                 type="button"
                                 size="icon-sm"
