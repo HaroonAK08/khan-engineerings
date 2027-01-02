@@ -608,7 +608,6 @@ const writeTools = [
             required: ["productName", "quantity"],
           },
         },
-        discountAmount: { type: "number" },
         amountPaid: { type: "number", description: "Paid at the time of the builty" },
         notes: { type: "string" },
       },
@@ -700,8 +699,7 @@ const writeTools = [
         }
       }
 
-      const discount = money(input.discountAmount || 0);
-      const total = money(subtotal - discount);
+      const total = money(subtotal);
       const paid = money(input.amountPaid || 0);
 
       const notes = [];
@@ -716,7 +714,6 @@ const writeTools = [
           billNo: input.billNo || "",
           builtyDate: date,
           items: lines,
-          discountAmount: discount,
           amountPaid: paid,
           notes: input.notes || "",
         },
@@ -727,7 +724,6 @@ const writeTools = [
             { label: "Builty no", value: builtyNo },
             { label: "Date", value: date },
             ...rows,
-            ...(discount > 0 ? [{ label: "Discount", value: `− ${rs(discount)}` }] : []),
             { label: "Total", value: rs(total) },
             ...(paid > 0 ? [{ label: "Paid now", value: rs(paid) }] : []),
           ],
@@ -1267,7 +1263,6 @@ const writeTools = [
                   required: ["productName", "quantity"],
                 },
               },
-              discountAmount: { type: "number" },
               amountPaid: { type: "number" },
               notes: { type: "string" },
             },
@@ -1726,7 +1721,7 @@ const writeTools = [
     name: "update_builty",
     kind: "write",
     description:
-      "Change an existing builty — its date, bill number, discount or notes. To change the product lines, give the complete new list; it replaces the old one.",
+      "Change an existing builty — its date, bill number or notes. Discounts are not put on builties: give them with the party payment tool. To change the product lines, give the complete new list; it replaces the old one.",
     input_schema: {
       type: "object",
       properties: {
@@ -1748,7 +1743,6 @@ const writeTools = [
             required: ["productName", "quantity"],
           },
         },
-        discountAmount: { type: "number" },
         notes: { type: "string" },
       },
       required: ["builtyNo"],
@@ -1774,10 +1768,6 @@ const writeTools = [
       if (input.builtyDate) {
         patch.builtyDate = asDate(input.builtyDate);
         changes.push({ label: "Date", value: patch.builtyDate });
-      }
-      if (input.discountAmount != null) {
-        patch.discountAmount = money(input.discountAmount);
-        changes.push({ label: "Discount", value: rs(patch.discountAmount) });
       }
       if (input.notes !== undefined) {
         patch.notes = input.notes;

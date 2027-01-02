@@ -266,7 +266,6 @@ export default function MovementsPage() {
                   <TableHead>Type</TableHead>
                   <TableHead>Reason</TableHead>
                   <TableHead>Item</TableHead>
-                  <TableHead>Warehouse</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
                 </TableRow>
               </TableHeader>
@@ -295,7 +294,6 @@ export default function MovementsPage() {
                             ? "Daig"
                             : "—")}
                     </TableCell>
-                    <TableCell className="text-sm">{m.warehouse?.name || "—"}</TableCell>
                     <TableCell
                       className={`font-data text-right text-xs ${
                         m.direction === "out" ? "text-destructive" : "text-chart-3"

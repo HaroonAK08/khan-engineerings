@@ -395,6 +395,13 @@ async function getBuilty(id) {
   return { builty: fresh, summary: summary(fresh), payments, claims };
 }
 
+/** Discounts are khata lines on the party, never money taken off a builty. */
+function assertNoBuiltyDiscount(data) {
+  if (Number(data.discountAmount) > 0) {
+    throw httpError("Give discounts on the party's page, with or without a payment", 400);
+  }
+}
+
 async function createBuilty(data) {
   const builtyNo = String(data.builtyNo || "").trim();
   if (!builtyNo) throw httpError("Builty number is required", 400);
@@ -408,6 +415,7 @@ async function createBuilty(data) {
     asOfDate: builtyDate,
     useAsOfWeight: true,
   });
+  assertNoBuiltyDiscount(data);
   const { discountAmount, totalAmount } = applyDiscount(subtotal, data.discountAmount);
 
   if (!wantsConfirmDuplicate(data)) {
@@ -490,6 +498,7 @@ async function createBuilty(data) {
 }
 
 async function updateBuilty(id, data) {
+  assertNoBuiltyDiscount(data);
   const builty = await Builty.findById(id);
   if (!builty) throw httpError("Builty not found", 404);
 

@@ -1360,7 +1360,8 @@ function khataEntries({ builties, adjustments, payments, creditAdjustments }) {
         href: `/dashboard/builty/${b._id}`,
       };
     }),
-    ...payments.map((p) => ({
+    // A discount given with no money has a zero payment record: no khata line for it.
+    ...payments.filter((p) => p.amount > 0).map((p) => ({
       id: String(p._id),
       partyId: partyOf(p),
       type: "payment",
